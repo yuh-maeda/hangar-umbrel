@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="umbrelOS" src="https://img.shields.io/badge/umbrelOS-app-5351FB">
-  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.0-f0a93a">
+  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.1.0-f0a93a">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-5cc28a">
 </p>
 
@@ -160,9 +160,9 @@ Abra `http://localhost:3000`.
    e `app/package.json`.
 2. Crie e envie a tag:
    ```bash
-   git tag v0.2.0 && git push --tags
+   git tag v0.1.0 && git push --tags
    ```
-3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.2.0`. Na primeira vez,
+3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.1.0`. Na primeira vez,
    deixe o pacote como **Public** em *Packages → hangar → Package settings*,
    senão o Umbrel não consegue baixar a imagem.
 

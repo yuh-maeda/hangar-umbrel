@@ -2,7 +2,7 @@ manifestVersion: 1
 id: yuri-hangar
 category: files
 name: Hangar
-version: "0.2.0"
+version: "0.1.0"
 tagline: Seu hangar de jogos — baixe e guarde tudo na rede de casa
 description: >-
   O Hangar baixa jogos direto no seu Umbrel e guarda tudo numa pasta da rede.
@@ -14,9 +14,9 @@ description: >-
 
   Não executa jogos — serve só para baixar e armazenar.
 releaseNotes: >-
-  Visual novo, capas e detalhes dos jogos (descrição, gêneros, imagens,
-  requisitos) vindos da Steam, página inicial com os jogos que chegaram nas
-  fontes e resultados agrupados por jogo.
+  Primeira versão: fontes de download, busca agrupada por jogo, capas e
+  detalhes da Steam, fila de downloads (torrent, magnet e HTTP) e biblioteca
+  na pasta Downloads/Jogos.
 developer: yuh-maeda
 website: https://github.com/yuh-maeda/hangar-umbrel
 dependencies: []
