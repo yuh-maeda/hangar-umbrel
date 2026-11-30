@@ -1,0 +1,14 @@
+{
+  "name": "hangar",
+  "version": "0.2.0",
+  "description": "Hangar — downloader de jogos headless para umbrelOS (fontes compatíveis com o Hydra Launcher)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b2129">
+<title>Hangar</title>
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --steel: #1b2129; --panel: #232b35; --panel-2: #2a3340; --line: #323d4a;
+    --text: #e8edf3; --muted: #8a97a8; --amber: #f0a93a; --amber-ink: #241803;
+    --green: #5cc28a; --red: #e26d5f;
+    --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --side: 232px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--steel); color: var(--text); font: 15px/1.5 var(--body); min-height: 100vh; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  img { display: block; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; line-height: 1.05; margin: 0; }
+
+  /* ---------- casca */
+  .side { position: fixed; inset: 0 auto 0 0; width: var(--side); background: #171c23; border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 22px 14px; gap: 4px; z-index: 20; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; font: 700 26px/1 var(--display); letter-spacing: .02em; }
+  .brand img { width: 30px; height: 30px; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav button { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 10px 12px; border-radius: 6px;
+    color: var(--muted); text-align: left; font-weight: 500; position: relative; }
+  .nav button svg { width: 20px; height: 20px; flex: none; }
+  .nav button:hover { color: var(--text); background: rgba(255,255,255,.03); }
+  .nav button.on { color: var(--text); background: var(--panel); }
+  .nav button.on::before { content: ""; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 3px; background: var(--amber); border-radius: 0 3px 3px 0; }
+  .nav .count { margin-left: auto; background: var(--amber); color: var(--amber-ink); font: 700 12px/1 var(--body); padding: 3px 7px; border-radius: 99px; }
+  .gauge { margin-top: auto; padding: 14px 10px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .gauge strong { color: var(--text); font-weight: 600; }
+  .gauge .track { height: 4px; background: var(--panel-2); border-radius: 99px; margin: 8px 0 6px; overflow: hidden; }
+  .gauge .track i { display: block; height: 100%; background: var(--muted); }
+  .gauge .track i.low { background: var(--red); }
+
+  main { margin-left: var(--side); padding: 32px 40px 60px; max-width: 1400px; }
+  .view { display: none; } .view.on { display: block; }
+  .view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+  .view-head h1 { font-size: 40px; }
+  .view-head p { margin: 4px 0 0; color: var(--muted); }
+  h2.shelf { font-size: 24px; margin: 36px 0 14px; }
+
+  /* ---------- botões e campos */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 6px;
+    background: var(--amber); color: var(--amber-ink); font-weight: 600; padding: 10px 18px; white-space: nowrap; }
+  .btn:hover { filter: brightness(1.07); }
+  .btn.quiet { background: var(--panel-2); color: var(--text); }
+  .btn.danger { background: none; color: var(--red); box-shadow: inset 0 0 0 1px rgba(226,109,95,.4); }
+  .btn.small { padding: 6px 12px; font-size: 13px; }
+  .btn:disabled { opacity: .5; cursor: default; filter: none; }
+  .field { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+  .field:focus { outline: none; border-color: var(--amber); }
+  .searchbar { position: relative; max-width: 720px; }
+  .searchbar svg { position: absolute; left: 16px; top: 50%; translate: 0 -50%; width: 20px; color: var(--muted); }
+  .searchbar input { padding: 16px 16px 16px 48px; font-size: 18px; }
+
+  /* ---------- capas */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 26px 18px; }
+  .tile { background: none; border: 0; padding: 0; text-align: left; color: inherit; display: flex; flex-direction: column; align-items: stretch; align-self: start; }
+  .cover { position: relative; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: linear-gradient(160deg, #2d3744, #1f262f);
+    box-shadow: 0 1px 0 rgba(255,255,255,.05) inset, 0 10px 24px -12px rgba(0,0,0,.6); }
+  .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s; }
+  .cover img.ready { opacity: 1; }
+  .cover img.ready ~ .ph { display: none; }
+  .cover .ph { position: absolute; inset: 0; padding: 14px; display: flex; align-items: flex-end;
+    font: 700 21px/1.05 var(--display); color: #c9d3df; word-break: break-word; }
+  .cover .ph::before { content: ""; position: absolute; left: 14px; top: 14px; width: 24px; height: 4px; background: var(--amber); }
+  .tile:hover .cover { outline: 2px solid var(--amber); outline-offset: 2px; }
+  .tile .name { margin-top: 10px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tile .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+  /* ---------- destaque */
+  .spot { position: relative; border-radius: 10px; overflow: hidden; min-height: 340px; display: flex; align-items: flex-end;
+    background: var(--panel); isolation: isolate; }
+  .spot .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; opacity: 0; transition: opacity .6s; }
+  .spot .bg.ready { opacity: 1; }
+  .spot::after { content: ""; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(90deg, rgba(23,28,35,.95) 0%, rgba(23,28,35,.7) 45%, rgba(23,28,35,0) 80%), linear-gradient(0deg, rgba(23,28,35,.8), transparent 50%); }
+  .spot .inner { padding: 36px; max-width: 560px; }
+  .spot .kicker { color: var(--amber); font-weight: 600; font-size: 14px; }
+  .spot h1 { font-size: clamp(40px, 6vw, 68px); margin: 6px 0 12px; }
+  .spot p { color: #c4cdd8; margin: 0 0 20px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ---------- downloads (faixa de hangar) */
+  .rows { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: grid; grid-template-columns: 60px 1fr auto; gap: 16px; align-items: center; background: var(--panel); border-radius: 8px; padding: 12px 16px 12px 12px; }
+  .row .cover { border-radius: 4px; box-shadow: none; }
+  .row .cover .ph { font-size: 11px; padding: 6px; } .row .cover .ph::before { display: none; }
+  .row .title { font-weight: 600; overflow-wrap: anywhere; }
+  .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .facts .st-active { color: var(--amber); } .facts .st-complete { color: var(--green); } .facts .st-error { color: var(--red); }
+  .lane { height: 8px; border-radius: 2px; background: var(--panel-2); margin-top: 10px; overflow: hidden; }
+  .lane i { display: block; height: 100%; transition: width .6s;
+    background: repeating-linear-gradient(-45deg, var(--amber) 0 10px, #1b2129 10px 20px); background-size: 28.28px 28.28px; }
+  .lane.active i { animation: taxi 1s linear infinite; }
+  .lane.complete i { background: var(--green); }
+  .lane.error i { background: var(--red); }
+  .lane.paused i, .lane.waiting i { filter: saturate(.25) brightness(.8); }
+  @keyframes taxi { to { background-position: 28.28px 0; } }
+  .row .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .err-msg { color: var(--red); font-size: 13px; margin-top: 6px; }
+
+  /* ---------- página do jogo */
+  .sheet { position: fixed; inset: 0; z-index: 50; display: none; }
+  .sheet.on { display: block; }
+  .sheet .scrim { position: absolute; inset: 0; background: rgba(10,13,17,.7); backdrop-filter: blur(4px); }
+  .sheet .panel { position: absolute; inset: 24px 24px 24px calc(var(--side) + 24px); background: var(--steel); border-radius: 12px; overflow: auto;
+    box-shadow: 0 30px 80px rgba(0,0,0,.5); animation: rise .25s ease-out; }
+  @keyframes rise { from { transform: translateY(16px); opacity: 0; } }
+  .close { position: fixed; top: 38px; right: 38px; z-index: 3; width: 40px; height: 40px; border-radius: 99px; border: 0;
+    background: rgba(23,28,35,.75); display: grid; place-items: center; }
+  .close svg { width: 18px; }
+  .g-hero { position: relative; height: 300px; margin-bottom: -120px; overflow: hidden; }
+  .g-hero img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s; }
+  .g-hero img.ready { opacity: .85; }
+  .g-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, var(--steel) 4%, rgba(27,33,41,.2) 70%); }
+  .g-body { position: relative; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; padding: 0 36px 40px; }
+  .g-body .cover { width: 220px; }
+  .g-title h1 { font-size: clamp(36px, 4.5vw, 56px); margin-top: 70px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+  .chip { background: var(--panel-2); padding: 3px 10px; border-radius: 99px; font-size: 13px; color: #c4cdd8; }
+  .chip.score { background: var(--green); color: #082214; font-weight: 600; }
+  .g-desc { color: #c4cdd8; max-width: 68ch; }
+  .credits { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; font-size: 14px; color: var(--muted); margin-top: 12px; }
+  .credits b { color: var(--text); font-weight: 500; }
+  .opts { margin-top: 28px; display: flex; flex-direction: column; gap: 8px; }
+  .opt { background: var(--panel); border-radius: 8px; padding: 14px 16px; }
+  .opt .t { font-weight: 600; overflow-wrap: anywhere; }
+  .links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .kind { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 3px; background: rgba(0,0,0,.18); }
+  .shots { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+  .shots img { height: 150px; border-radius: 6px; scroll-snap-align: start; cursor: zoom-in; }
+  details.req { margin-top: 20px; color: var(--muted); font-size: 14px; }
+  details.req summary { cursor: pointer; color: var(--text); font-weight: 500; }
+  details.req pre { white-space: pre-wrap; font: inherit; margin: 8px 0 0; }
+  .lightbox { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.92); display: none; place-items: center; padding: 20px; }
+  .lightbox.on { display: grid; } .lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; }
+
+  /* ---------- fontes, vazios, toast */
+  .src { background: var(--panel); border-radius: 8px; padding: 14px 16px; display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+  .src .url { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .empty { text-align: center; padding: 70px 20px; color: var(--muted); }
+  .empty h3 { font-size: 26px; color: var(--text); margin-bottom: 6px; }
+  .empty .btn { margin-top: 16px; }
+  .hint { color: var(--muted); font-size: 14px; max-width: 70ch; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 3px; font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: 28px; translate: -50% 0; z-index: 70; background: var(--text); color: var(--steel);
+    padding: 10px 18px; border-radius: 6px; font-weight: 500; opacity: 0; transition: opacity .2s, transform .2s; transform: translateY(8px); pointer-events: none; max-width: 90vw; }
+  .toast.on { opacity: 1; transform: none; } .toast.bad { background: var(--red); color: #fff; }
+  .manual { margin-top: 30px; }
+  .manual summary { color: var(--muted); cursor: pointer; }
+  .manual form { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .manual .field { flex: 1 1 260px; }
+  .skeleton { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .55; } }
+
+  /* ---------- celular */
+  @media (max-width: 860px) {
+    :root { --side: 0px; }
+    .side { inset: auto 0 0 0; width: auto; height: calc(64px + env(safe-area-inset-bottom)); flex-direction: row; padding: 0 6px env(safe-area-inset-bottom);
+      border-right: 0; border-top: 1px solid var(--line); background: rgba(23,28,35,.96); backdrop-filter: blur(10px); }
+    .brand, .gauge { display: none; }
+    .nav { flex-direction: row; flex: 1; justify-content: space-around; }
+    .nav button { flex-direction: column; gap: 3px; font-size: 11px; padding: 8px 4px; flex: 1; align-items: center; background: none !important; }
+    .nav button.on { color: var(--amber); } .nav button.on::before { display: none; }
+    .nav .count { position: absolute; top: 4px; left: 55%; margin: 0; padding: 2px 5px; font-size: 10px; }
+    main { padding: 18px 16px 100px; }
+    .topbar { display: flex !important; }
+    .view-head h1 { font-size: 32px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; }
+    .tile .name { font-size: 14px; } .cover .ph { font-size: 16px; padding: 10px; } .cover .ph::before { left: 10px; top: 10px; }
+    .spot { min-height: 300px; } .spot .inner { padding: 22px; }
+    .row { grid-template-columns: 48px 1fr; padding: 10px; gap: 12px; } .row .acts { grid-column: 1 / -1; justify-content: flex-start; }
+    .sheet .panel { inset: 0; border-radius: 0; }
+    .close { top: 12px; right: 12px; }
+    .g-hero { height: 220px; margin-bottom: -150px; }
+    .g-body { grid-template-columns: minmax(0, 1fr); padding: 0 18px 100px; gap: 18px; }
+    .g-body .cover { width: 130px; }
+    .g-title h1 { margin-top: 0; }
+    .shots img { height: 120px; }
+    .src { flex-direction: column; align-items: flex-start; }
+  }
+  .topbar { display: none; align-items: center; gap: 10px; margin-bottom: 18px; font: 700 24px/1 var(--display); }
+  .topbar img { width: 28px; }
+  .topbar small { margin-left: auto; font: 500 12px var(--body); color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 20V10a9 7 0 0 1 18 0v10"/><path d="M2 20h20M9 20v-6h6v6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-5-5m5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17.5 5 3.5.9-3 14.1-3.4-.8"/></symbol>
+  <symbol id="i-src" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<aside class="side">
+  <div class="brand"><img src="icon.svg" alt="">Hangar</div>
+  <nav class="nav">
+    <button data-view="home" class="on"><svg><use href="#i-home"/></svg>Início</button>
+    <button data-view="search"><svg><use href="#i-search"/></svg>Buscar</button>
+    <button data-view="downloads"><svg><use href="#i-down"/></svg>Downloads<span class="count" id="dlCount" hidden></span></button>
+    <button data-view="library"><svg><use href="#i-lib"/></svg>Biblioteca</button>
+    <button data-view="sources"><svg><use href="#i-src"/></svg>Fontes</button>
+  </nav>
+  <div class="gauge" id="gauge"></div>
+</aside>
+
+<main>
+  <div class="topbar"><img src="icon.svg" alt="">Hangar<small id="diskMobile"></small></div>
+
+  <section class="view on" id="v-home">
+    <div id="spot"></div>
+    <h2 class="shelf" id="recentTitle" hidden>Chegaram nas suas fontes</h2>
+    <div class="grid" id="recent"></div>
+  </section>
+
+  <section class="view" id="v-search">
+    <div class="view-head"><div><h1>Buscar</h1><p id="searchInfo">Procure pelo nome do jogo em todas as suas fontes.</p></div></div>
+    <form class="searchbar" id="searchForm" role="search">
+      <svg><use href="#i-search"/></svg>
+      <input class="field" id="q" type="search" placeholder="Ex.: Hollow Knight" autocomplete="off">
+    </form>
+    <div class="grid" id="results" style="margin-top:28px"></div>
+    <details class="manual">
+      <summary>Tenho um link próprio (magnet, .torrent ou HTTP)</summary>
+      <form id="manualForm">
+        <input class="field" id="manualUri" placeholder="magnet:?xt=… ou https://…">
+        <input class="field" id="manualTitle" placeholder="Nome do jogo" style="flex-basis:180px">
+        <button class="btn">Baixar</button>
+      </form>
+    </details>
+  </section>
+
+  <section class="view" id="v-downloads">
+    <div class="view-head"><div><h1>Downloads</h1><p>Os arquivos vão para <span class="gamesDir">Downloads/Jogos</span>.</p></div></div>
+    <div class="rows" id="downloads"></div>
+  </section>
+
+  <section class="view" id="v-library">
+    <div class="view-head"><div><h1>Biblioteca</h1><p>Tudo o que está em <span class="gamesDir">Downloads/Jogos</span>. Acesse pelo app Arquivos do Umbrel ou pela rede.</p></div></div>
+    <div class="grid" id="library"></div>
+  </section>
+
+  <section class="view" id="v-sources">
+    <div class="view-head"><div><h1>Fontes</h1><p>Listas de onde o Hangar tira os jogos. Atualizadas sozinhas a cada 24 horas.</p></div>
+      <button class="btn quiet small" id="refreshBtn">Atualizar agora</button></div>
+    <form id="sourceForm" style="display:flex;gap:8px;flex-wrap:wrap;max-width:820px">
+      <input class="field" id="sourceUrl" type="url" placeholder="https://…/fonte.json" style="flex:1 1 300px">
+      <button class="btn">Adicionar fonte</button>
+    </form>
+    <p class="hint">Aceita o formato das fontes do Hydra Launcher: um JSON com <code>name</code> e uma lista <code>downloads</code>, onde cada item tem <code>title</code>, <code>uris</code>, <code>fileSize</code> e <code>uploadDate</code>.</p>
+    <div class="rows" id="sources" style="margin-top:22px"></div>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Detalhes do jogo">
+  <div class="scrim" data-close></div>
+  <div class="panel" id="sheetPanel"></div>
+</div>
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const bytes = (n) => { if (!n || n <= 0) return "—"; const u = ["B","KB","MB","GB","TB"]; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return n.toFixed(n < 10 && i ? 1 : 0).replace(".", ",") + " " + u[i]; };
+const date = (d) => { if (!d) return ""; const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }); };
+const eta = (left, speed) => { if (!speed || left <= 0) return ""; let s = Math.round(left / speed); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `faltam ${h} h ${m} min` : `faltam ${m || 1} min`; };
+const kindOf = (u) => /^magnet:/i.test(u) ? "magnet" : /\.torrent(\?|$)/i.test(u) ? "torrent" : /^https?:/i.test(u) ? "http" : null;
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "link"; } };
+
+let toastT;
+function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", 3200); }
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "content-type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Erro " + res.status);
+  return data;
+}
+
+// ---------- capas (carregadas quando aparecem na tela)
+const metaCache = new Map();
+function getMeta(title) {
+  if (!metaCache.has(title)) metaCache.set(title, api("/api/meta?t=" + encodeURIComponent(title)).catch(() => ({ appid: null })));
+  return metaCache.get(title);
+}
+function loadImg(el, srcs, cls = "") {
+  const img = new Image(); img.alt = ""; img.className = cls; img.decoding = "async";
+  let i = 0;
+  img.onerror = () => { i++; if (i < srcs.length) img.src = srcs[i]; else img.remove(); };
+  img.onload = () => img.classList.add("ready");
+  img.src = srcs[0]; el.prepend(img);
+  return img;
+}
+const io = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    io.unobserve(e.target);
+    const el = e.target;
+    getMeta(el.dataset.t).then((m) => { if (m.appid) loadImg(el, [m.cover, m.header]); });
+  }
+}, { rootMargin: "300px" });
+function cover(title, label = title) {
+  return `<div class="cover" data-t="${esc(title)}"><span class="ph">${esc(label)}</span></div>`;
+}
+function watchCovers(root) { root.querySelectorAll(".cover[data-t]").forEach((c) => io.observe(c)); }
+function tile(g, sub) {
+  return `<button class="tile" data-key="${esc(g.key)}" data-t="${esc(g.title)}">${cover(g.title)}<div class="name">${esc(g.title)}</div><div class="sub">${sub}</div></button>`;
+}
+const optLabel = (n) => n === 1 ? "1 opção" : `${n} opções`;
+
+// ---------- navegação
+let view = "home";
+function go(v) {
+  view = v;
+  document.querySelectorAll(".nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "v-" + v));
+  window.scrollTo(0, 0);
+  ({ home: loadHome, downloads: loadDownloads, library: loadLibrary, sources: loadSources })[v]?.();
+  if (v === "search") setTimeout(() => $("#q").focus(), 50);
+}
+document.querySelectorAll(".nav button").forEach((b) => b.onclick = () => go(b.dataset.view));
+document.addEventListener("click", (e) => {
+  const t = e.target.closest(".tile[data-key]"); if (t) openGame(t.dataset.key, t.dataset.t);
+  const g = e.target.closest("[data-go]"); if (g) go(g.dataset.go);
+});
+
+// ---------- status / disco
+let status = {};
+async function loadStatus() {
+  try {
+    status = await api("/api/status");
+    document.querySelectorAll(".gamesDir").forEach((s) => s.textContent = status.gamesDir);
+    const d = status.disk;
+    if (d) {
+      const used = 1 - d.free / d.total, low = d.free < 30 * 1024 ** 3;
+      $("#gauge").innerHTML = `<strong>${bytes(d.free)}</strong> livres de ${bytes(d.total)}<div class="track"><i class="${low ? "low" : ""}" style="width:${(used * 100).toFixed(1)}%"></i></div>${status.items.toLocaleString("pt-BR")} jogos nas fontes`;
+      $("#diskMobile").textContent = `${bytes(d.free)} livres`;
+    }
+  } catch {}
+}
+
+// ---------- início
+async function loadHome() {
+  const list = await api("/api/recent").catch(() => []);
+  if (!list.length) {
+    $("#spot").innerHTML = `<div class="empty"><h3>O hangar está vazio</h3>Adicione uma fonte de download para ver os jogos disponíveis aqui.<br><button class="btn" data-go="sources">Adicionar fonte</button></div>`;
+    $("#recentTitle").hidden = true; $("#recent").innerHTML = ""; return;
+  }
+  // destaque: o mais recente que tenha arte da Steam
+  let top = list[0], topMeta = null;
+  for (const g of list.slice(0, 6)) {
+    const m = await getMeta(g.title);
+    if (m.appid) { top = g; topMeta = m; break; }
+  }
+  $("#spot").innerHTML = `<div class="spot"><div class="inner">
+      <div class="kicker">Chegou ${date(top.latest) ? "em " + date(top.latest) : "agora"}</div>
+      <h1>${esc(top.title)}</h1><p id="spotDesc"></p>
+      <button class="btn" id="spotBtn">Ver opções de download</button></div></div>`;
+  $("#spotBtn").onclick = () => openGame(top.key, top.title);
+  if (topMeta) {
+    loadImg($(".spot"), [topMeta.hero, topMeta.header], "bg");
+    api(`/api/game?key=${encodeURIComponent(top.key)}&t=${encodeURIComponent(top.title)}`)
+      .then((g) => { if (g?.details?.description) $("#spotDesc").textContent = g.details.description; }).catch(() => {});
+  }
+  $("#recentTitle").hidden = false;
+  $("#recent").innerHTML = list.filter((g) => g !== top).map((g) => tile(g, date(g.latest) || optLabel(g.count))).join("");
+  watchCovers($("#recent"));
+}
+
+// ---------- busca
+$("#searchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("#q").value.trim(); if (!q) return;
+  $("#q").blur();
+  $("#results").innerHTML = Array(6).fill(`<div><div class="cover skeleton"></div></div>`).join("");
+  const list = await api("/api/search?q=" + encodeURIComponent(q)).catch((err) => { toast(err.message, true); return []; });
+  $("#searchInfo").textContent = list.length ? `${list.length} jogo${list.length > 1 ? "s" : ""} para “${q}”.` : "Procure pelo nome do jogo em todas as suas fontes.";
+  $("#results").innerHTML = list.length ? list.map((g) => tile(g, [optLabel(g.count), g.sizes[0]].filter(Boolean).join(", "))).join("")
+    : `<div class="empty" style="grid-column:1/-1"><h3>Nada com “${esc(q)}”</h3>Tente só uma parte do nome, sem número de versão.${status.sources ? "" : `<br><button class="btn" data-go="sources">Adicionar fonte</button>`}</div>`;
+  watchCovers($("#results"));
+};
+$("#manualForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const uri = $("#manualUri").value.trim(); if (!uri) return;
+  try { await api("/api/downloads", { method: "POST", body: { uri, title: $("#manualTitle").value.trim() || "Download manual" } }); toast("Download iniciado"); $("#manualUri").value = ""; pollCount(); }
+  catch (err) { toast(err.message, true); }
+};
+
+// ---------- página do jogo
+let currentGame = null;
+async function openGame(key, title) {
+  const panel = $("#sheetPanel");
+  panel.innerHTML = `<button class="close" data-close aria-label="Fechar"><svg><use href="#i-x"/></svg></button>
+    <div class="g-hero"></div><div class="g-body">${cover(title)}<div class="g-title"><h1>${esc(title)}</h1><p class="hint skeleton">Carregando…</p></div></div>`;
+  $("#sheet").classList.add("on"); document.body.style.overflow = "hidden";
+  getMeta(title).then((m) => { if (m.appid) { loadImg($(".g-hero", panel), [m.hero, m.header]); loadImg($(".cover", panel), [m.cover, m.header]); } });
+  let g;
+  try { g = await api(`/api/game?key=${encodeURIComponent(key)}&t=${encodeURIComponent(title)}`); }
+  catch (err) { toast(err.message, true); return; }
+  currentGame = g;
+  const d = g.details;
+  const credits = d ? [["Lançamento", d.releaseDate], ["Desenvolvedora", d.developers.join(", ")], ["Publicadora", d.publishers.join(", ")]].filter((x) => x[1]) : [];
+  $(".g-title", panel).innerHTML = `
+    <h1>${esc(g.title)}</h1>
+    ${d ? `<div class="chips">${d.metacritic ? `<span class="chip score">Metacritic ${d.metacritic}</span>` : ""}${d.genres.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>
+      <p class="g-desc">${esc(d.description)}</p>
+      <div class="credits">${credits.map(([k, v]) => `<span>${k}</span><b>${esc(v)}</b>`).join("")}</div>` : `<p class="hint">Não achei este jogo na Steam, então ele fica sem capa e descrição.</p>`}
+    <h2 class="shelf">Opções de download</h2>
+    <div class="opts">${g.options.map((o, i) => `
+      <div class="opt"><div class="t">${esc(o.title)}</div>
+        <div class="facts"><span>${esc(o.sourceName)}</span>${o.fileSize ? `<span>${esc(o.fileSize)}</span>` : ""}${o.uploadDate ? `<span>${date(o.uploadDate)}</span>` : ""}</div>
+        <div class="links">${o.uris.map((u, j) => { const k = kindOf(u); return k ? `<button class="btn small ${j ? "quiet" : ""}" data-o="${i}" data-u="${j}"><span class="kind">${k}</span>${k === "http" ? esc(host(u)) : "Baixar"}</button>` : ""; }).join("")}</div>
+      </div>`).join("") || `<p class="hint">Nenhuma opção nas fontes atuais.</p>`}</div>
+    ${d?.screenshots?.length ? `<h2 class="shelf">Imagens</h2><div class="shots">${d.screenshots.map((s) => `<img src="${esc(s.thumb)}" data-full="${esc(s.full)}" alt="" loading="lazy">`).join("")}</div>` : ""}
+    ${d?.requirements ? `<details class="req"><summary>Requisitos mínimos (PC)</summary><pre>${esc(d.requirements)}</pre></details>` : ""}
+    ${d ? `<p style="margin-top:22px"><a href="${esc(d.steamUrl)}" target="_blank" rel="noopener" style="color:var(--amber)">Ver na Steam</a></p>` : ""}`;
+}
+function closeSheet() { $("#sheet").classList.remove("on"); document.body.style.overflow = ""; }
+$("#sheet").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-close]")) return closeSheet();
+  const shot = e.target.closest("img[data-full]");
+  if (shot) { $("#lightbox img").src = shot.dataset.full; $("#lightbox").classList.add("on"); return; }
+  const b = e.target.closest("button[data-o]"); if (!b || !currentGame) return;
+  const o = currentGame.options[b.dataset.o];
+  b.disabled = true;
+  try { await api("/api/downloads", { method: "POST", body: { uri: o.uris[b.dataset.u], title: currentGame.title } }); toast(`Baixando ${currentGame.title}`); pollCount(); }
+  catch (err) { toast(err.message, true); b.disabled = false; }
+});
+$("#lightbox").onclick = () => $("#lightbox").classList.remove("on");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if ($("#lightbox").classList.contains("on")) $("#lightbox").classList.remove("on"); else closeSheet(); } });
+
+// ---------- downloads
+const STATUS = { active: "Baixando", waiting: "Na fila", paused: "Pausado", error: "Falhou", complete: "Concluído", removed: "Removido" };
+async function loadDownloads() {
+  let list;
+  try { list = await api("/api/downloads"); } catch (err) { $("#downloads").innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  setCount(list);
+  if (!list.length) { $("#downloads").innerHTML = `<div class="empty"><h3>Nenhum download</h3>Escolha um jogo e toque em Baixar.<br><button class="btn" data-go="search">Buscar jogos</button></div>`; return; }
+  const box = $("#downloads");
+  // mantém as capas: atualiza linhas existentes em vez de redesenhar tudo
+  const seen = new Set();
+  for (const d of list) {
+    seen.add(d.gid);
+    let row = box.querySelector(`[data-gid="${d.gid}"]`);
+    if (!row) {
+      row = document.createElement("div"); row.className = "row"; row.dataset.gid = d.gid;
+      row.innerHTML = `${cover(d.title, "")}<div class="info"></div><div class="acts"></div>`;
+      box.querySelector(".empty")?.remove(); box.append(row); io.observe(row.querySelector(".cover"));
+    }
+    const pct = (d.progress * 100).toFixed(1).replace(".", ",");
+    const seeding = d.status === "active" && d.total > 0 && d.done >= d.total;
+    const st = d.isMetadata ? "Procurando o torrent" : seeding ? "Semeando" : STATUS[d.status] || d.status;
+    $(".info", row).innerHTML = `<div class="title">${esc(d.title)}</div>
+      <div class="facts"><span class="st-${d.status}">${st}</span><span>${bytes(d.done)} de ${bytes(d.total)} (${pct}%)</span>
+        ${d.status === "active" && !seeding && d.speed > 0 ? `<span>${bytes(d.speed)}/s</span><span>${eta(d.total - d.done, d.speed)}</span>` : ""}
+        ${d.isTorrent && d.status === "active" ? `<span>${d.connections} conexões</span>` : ""}</div>
+      <div class="lane ${d.status}"><i style="width:${Math.max(d.progress * 100, d.status === "active" ? 2 : 0)}%"></i></div>
+      ${d.error ? `<div class="err-msg">${esc(d.error)}</div>` : ""}`;
+    const acts = [
+      ["active", "waiting"].includes(d.status) && `<button class="btn quiet small" data-a="pause" data-g="${d.gid}">Pausar</button>`,
+      d.status === "paused" && `<button class="btn small" data-a="resume" data-g="${d.gid}">Continuar</button>`,
+      d.status === "error" && `<button class="btn small" data-a="retry" data-g="${d.gid}">Tentar de novo</button>`,
+      `<button class="btn danger small" data-a="remove" data-g="${d.gid}">${d.status === "complete" ? "Tirar da lista" : "Cancelar"}</button>`,
+    ].filter(Boolean).join("");
+    if ($(".acts", row).dataset.sig !== acts) { $(".acts", row).innerHTML = acts; $(".acts", row).dataset.sig = acts; }
+  }
+  box.querySelectorAll("[data-gid]").forEach((r) => { if (!seen.has(r.dataset.gid)) r.remove(); });
+}
+$("#downloads").onclick = async (e) => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const { a, g } = b.dataset;
+  if (a === "remove" && b.textContent === "Cancelar" && !confirm("Cancelar este download? O que já foi baixado continua na pasta e pode ser apagado na Biblioteca.")) return;
+  b.disabled = true;
+  try { a === "remove" ? await api(`/api/downloads/${g}`, { method: "DELETE" }) : await api(`/api/downloads/${g}/${a}`, { method: "POST" }); }
+  catch (err) { toast(err.message, true); }
+  loadDownloads();
+};
+function setCount(list) {
+  const n = list.filter((d) => ["active", "waiting"].includes(d.status) && !(d.total && d.done >= d.total)).length;
+  $("#dlCount").hidden = !n; $("#dlCount").textContent = n;
+}
+async function pollCount() { try { setCount(await api("/api/downloads")); } catch {} }
+
+// ---------- biblioteca
+async function loadLibrary() {
+  const box = $("#library");
+  const list = await api("/api/library").catch(() => []);
+  if (!list.length) { box.innerHTML = `<div class="empty" style="grid-column:1/-1"><h3>Nada guardado ainda</h3>Os jogos baixados aparecem aqui.</div>`; return; }
+  box.innerHTML = list.map((f) => `<div class="tile">${cover(f.game, f.name)}<div class="name">${esc(f.game)}</div>
+    <div class="sub">${bytes(f.size)}</div><button class="btn danger small" style="margin-top:8px" data-del="${esc(f.name)}">Apagar</button></div>`).join("");
+  watchCovers(box);
+}
+$("#library").onclick = async (e) => {
+  const b = e.target.closest("button[data-del]"); if (!b) return;
+  if (!confirm(`Apagar “${b.dataset.del}” do servidor? Não dá para desfazer.`)) return;
+  try { await api("/api/library/" + encodeURIComponent(b.dataset.del), { method: "DELETE" }); toast("Apagado"); loadLibrary(); loadStatus(); }
+  catch (err) { toast(err.message, true); }
+};
+
+// ---------- fontes
+async function loadSources() {
+  const list = await api("/api/sources").catch(() => []);
+  $("#sources").innerHTML = list.length ? list.map((s) => `
+    <div class="src"><div><div style="font-weight:600">${esc(s.name)}</div>
+      <div class="facts"><span>${s.count.toLocaleString("pt-BR")} itens</span><span>atualizada em ${date(s.updatedAt)}</span></div>
+      <div class="url">${esc(s.url)}</div>${s.error ? `<div class="err-msg">A última atualização falhou: ${esc(s.error)}</div>` : ""}</div>
+      <button class="btn danger small" data-src="${s.id}">Remover</button></div>`).join("")
+    : `<div class="empty"><h3>Nenhuma fonte ainda</h3>Cole acima o link de uma fonte para começar.</div>`;
+}
+$("#sourceForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const url = $("#sourceUrl").value.trim(); if (!url) return;
+  const btn = e.submitter; btn.disabled = true; btn.textContent = "Lendo a fonte…";
+  try { const s = await api("/api/sources", { method: "POST", body: { url } }); toast(`${s.name} adicionada com ${s.count.toLocaleString("pt-BR")} itens`); $("#sourceUrl").value = ""; loadSources(); loadStatus(); }
+  catch (err) { toast(err.message, true); }
+  btn.disabled = false; btn.textContent = "Adicionar fonte";
+};
+$("#sources").onclick = async (e) => {
+  const b = e.target.closest("button[data-src]"); if (!b || !confirm("Remover esta fonte?")) return;
+  await api(`/api/sources/${b.dataset.src}`, { method: "DELETE" }).catch((err) => toast(err.message, true));
+  loadSources(); loadStatus();
+};
+$("#refreshBtn").onclick = async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.textContent = "Atualizando…";
+  try { await api("/api/sources/refresh", { method: "POST" }); toast("Fontes atualizadas"); } catch (err) { toast(err.message, true); }
+  b.disabled = false; b.textContent = "Atualizar agora"; loadSources(); loadStatus();
+};
+
+// ---------- início
+loadStatus().then(loadHome); pollCount();
+setInterval(() => { if (document.hidden) return; view === "downloads" ? loadDownloads() : pollCount(); }, 2000);
+setInterval(loadStatus, 30000);
+</script>
+</body>
+</html>

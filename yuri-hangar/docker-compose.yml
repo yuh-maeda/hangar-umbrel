@@ -1,0 +1,27 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: yuri-hangar_web_1
+      APP_PORT: 3000
+
+  web:
+    image: ghcr.io/yuh-maeda/hangar:0.2.0
+    restart: on-failure
+    user: "1000:1000"
+    stop_grace_period: 1m
+    ports:
+      # porta do BitTorrent (opcional: libere no roteador para baixar mais rápido)
+      - "6885:6885"
+      - "6885:6885/udp"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      # pasta Downloads do umbrelOS (aparece no app Arquivos / compartilhamento de rede)
+      - ${UMBREL_ROOT}/home/Downloads:/downloads
+    environment:
+      GAMES_SUBDIR: Jogos
+      MAX_CONCURRENT_DOWNLOADS: "2"
+      SEED_TIME_MINUTES: "0"
+      MAX_DOWNLOAD_LIMIT: "0"
+      SOURCES_REFRESH_HOURS: "24"

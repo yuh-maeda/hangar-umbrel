@@ -1,0 +1,32 @@
+manifestVersion: 1
+id: yuri-hangar
+category: files
+name: Hangar
+version: "0.2.0"
+tagline: Seu hangar de jogos — baixe e guarde tudo na rede de casa
+description: >-
+  O Hangar baixa jogos direto no seu Umbrel e guarda tudo numa pasta da rede.
+  Adicione fontes de download (JSON com name + downloads[], compatível com as
+  fontes do Hydra Launcher), busque pelo nome e baixe via torrent, magnet ou
+  HTTP com o aria2. Os arquivos ficam em Downloads/Jogos, acessíveis pelo app
+  Arquivos e pelo compartilhamento de rede.
+
+
+  Não executa jogos — serve só para baixar e armazenar.
+releaseNotes: >-
+  Visual novo, capas e detalhes dos jogos (descrição, gêneros, imagens,
+  requisitos) vindos da Steam, página inicial com os jogos que chegaram nas
+  fontes e resultados agrupados por jogo.
+developer: yuh-maeda
+website: https://github.com/yuh-maeda/hangar-umbrel
+dependencies: []
+repo: https://github.com/yuh-maeda/hangar-umbrel
+support: https://github.com/yuh-maeda/hangar-umbrel/issues
+port: 3870
+icon: https://raw.githubusercontent.com/yuh-maeda/hangar-umbrel/main/app/public/icon.svg
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: yuh-maeda
+submission: https://github.com/yuh-maeda/hangar-umbrel
