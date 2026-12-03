@@ -1,6 +1,6 @@
 FROM node:22-alpine
 
-RUN apk add --no-cache aria2 tini
+RUN apk add --no-cache aria2 tini ca-certificates
 
 WORKDIR /app
 COPY package.json server.js ./

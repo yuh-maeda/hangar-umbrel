@@ -8,6 +8,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,10 @@ const SOURCES_DIR = path.join(DATA_DIR, "sources");
 const SOURCES_FILE = path.join(DATA_DIR, "sources.json");
 const NAMES_FILE = path.join(DATA_DIR, "download-names.json");
 const SESSION_FILE = path.join(DATA_DIR, "aria2.session");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+const TRACKERS_FILE = path.join(DATA_DIR, "trackers.txt");
+const TRACKERS_URL =
+  process.env.TRACKERS_URL || "https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt";
 
 // ---------------------------------------------------------------- util
 
@@ -74,7 +79,7 @@ function isInside(parent, child) {
 function cleanTitle(raw) {
   let s = String(raw || "");
   // nomes estilo scene: Jogo.Nome.v1.2-GRUPO
-  if (!/\s/.test(s) && /[._]/.test(s)) s = s.replace(/-[A-Za-z0-9]+$/, "").replace(/[._]v\d[\d._]*/gi, " ").replace(/[._]/g, " ");
+  if (!/\s/.test(s) && /[._]/.test(s)) s = s.replace(/(-[A-Za-z0-9]+)+$/, "").replace(/[._]v\d[\w.]*/gi, " ").replace(/[._]/g, " ");
   s = s
     .replace(/[®™©]/g, "")
     .replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}/g, " ")
@@ -82,7 +87,7 @@ function cleanTitle(raw) {
     .replace(/\b(v|ver\.?|version)\s?\d[\w.\-]*/gi, " ")
     .replace(/\bbuild\s?\d+\b/gi, " ")
     .replace(/\b(repack|multi\d*|x64|x86|goty|dlcs?|update\s?\d*|portable|ost|fitgirl|dodi|elamigos|kaoskrew|steamrip|codex|plaza|skidrow|tenoke|rune|empress|flt|razor1911)\b/gi, " ")
-    .replace(/\b(deluxe|ultimate|complete|definitive|gold|premium|game of the year|digital|enhanced|anniversary|collector'?s|special|standard)\s+edition\b/gi, " ")
+    .replace(/\b(?:(?:deluxe|ultimate|complete|definitive|gold|premium|game of the year|digital|enhanced|anniversary|collector'?s|special|standard|super|legendary)\s+)+edition\b/gi, " ")
     .replace(/\bdirector'?s cut\b|\bedition\b/gi, " ")
     .replace(/\s+/g, " ")
     .replace(/[\s:,;\-–—]+$/, "")
@@ -321,12 +326,24 @@ function steamQueue(fn) {
 }
 
 async function steamJson(url) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(15_000),
-    headers: { "user-agent": "Hangar/1.0", "accept-language": "pt-BR" },
-  });
-  if (!res.ok) throw new Error(`Steam HTTP ${res.status}`);
-  return res.json();
+  for (let tentativa = 0; ; tentativa++) {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(15_000),
+      headers: { "user-agent": BROWSER_HEADERS["user-agent"], "accept-language": "pt-BR,pt;q=0.9,en;q=0.8" },
+    });
+    // limite de pedidos da Steam: espera um pouco e tenta de novo
+    if (res.status === 429 && tentativa < 2) { await sleep(5000 * (tentativa + 1)); continue; }
+    if (!res.ok) throw new Error(`Steam HTTP ${res.status}`);
+    return res.json();
+  }
+}
+
+/** Termos de busca do mais completo ao mais curto (sem subtítulo, sem "Remake" etc.). */
+function searchTerms(title) {
+  const t = cleanTitle(title);
+  const semSub = t.split(/\s*[:–—]\s+|\s+-\s+/)[0];
+  const semExtra = (x) => x.replace(/\b(remake|remastered|remaster|bundle|collection|trilogy|hd)\b/gi, " ").replace(/\s+/g, " ").trim();
+  return [...new Set([t, semExtra(t), semSub, semExtra(semSub)])].filter((x) => normalize(x).length >= 2);
 }
 
 function similarity(a, b) {
@@ -337,44 +354,52 @@ function similarity(a, b) {
   return inter / Math.max(ta.size, tb.length);
 }
 
+const META_V = 2;
 const inflight = new Map();
 async function resolveMeta(title) {
   const key = gameKey(title);
   if (!key) return { key, appid: null };
   const cached = meta[key];
-  if (cached && (cached.appid || Date.now() - cached.at < 7 * DAY)) return { key, ...cached };
+  // "não achou" de versões antigas (sem v) é refeito, pois a busca melhorou
+  if (cached && (cached.appid || (cached.v === META_V && Date.now() - cached.at < 7 * DAY))) return { key, ...cached };
   if (inflight.has(key)) return inflight.get(key);
-  const p = steamQueue(async () => {
-    const term = cleanTitle(title);
-    const data = await steamJson(
-      `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=brazilian&cc=BR`
-    );
+  const p = (async () => {
     let best = null, bestScore = 0;
-    for (const it of data.items || []) {
-      if (it.type && it.type !== "app") continue;
-      const sc = similarity(term, it.name);
-      if (sc > bestScore) { best = it; bestScore = sc; }
+    for (const [i, term] of searchTerms(title).entries()) {
+      // cc=US: a loja do Brasil esconde jogos que não são vendidos aqui
+      const data = await steamQueue(() => steamJson(
+        `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(term)}&l=brazilian&cc=US`
+      ));
+      for (const it of data.items || []) {
+        if (it.type && it.type !== "app") continue;
+        const sc = similarity(term, it.name);
+        if (sc > bestScore) { best = it; bestScore = sc; }
+      }
+      // termos encurtados precisam de uma semelhança maior
+      if (bestScore >= (i === 0 ? 0.5 : 0.6)) break;
+      best = null; bestScore = 0;
     }
-    const entry = best && bestScore >= 0.5
+    const entry = best
       ? {
           appid: best.id,
           name: best.name,
           assetBase: String(best.tiny_image || "").replace(/[^/]*$/, ""),
           at: Date.now(),
         }
-      : { appid: null, at: Date.now() };
+      : { appid: null, at: Date.now(), v: META_V };
     meta[key] = entry;
     metaDirty = true;
     return { key, ...entry };
-  })
-    .catch((e) => { log("steam:", e.message); return { key, appid: null }; })
+  })()
+    // erro de rede/limite: não guarda nada, a interface tenta de novo depois
+    .catch((e) => { log("steam:", e.message); return { key, appid: null, retry: true }; })
     .finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
 }
 
 function publicMeta(m) {
-  if (!m?.appid) return { key: m?.key, appid: null };
+  if (!m?.appid) return { key: m?.key, appid: null, retry: !!m?.retry };
   return {
     key: m.key,
     appid: m.appid,
@@ -445,6 +470,7 @@ async function getCover(appid, kind) {
       : kind === "hero" ? candidates(["library_hero.jpg"])
       : candidates(["header.jpg"]);
     let fallbacks = null;
+    let falhaRede = false;
     for (let i = 0; ; i++) {
       if (i >= urls.length) {
         if (fallbacks) break;
@@ -461,13 +487,363 @@ async function getCover(appid, kind) {
         if (buf.length < 2000) continue;
         await fsp.writeFile(file, buf);
         return file;
-      } catch { /* tenta o próximo */ }
+      } catch { falhaRede = true; /* tenta o próximo */ }
     }
-    await fsp.writeFile(miss, "");
+    // só lembra que não existe quando a Steam respondeu de fato
+    if (!falhaRede) await fsp.writeFile(miss, "");
     return null;
   })().finally(() => coverInflight.delete(id));
   coverInflight.set(id, p);
   return p;
+}
+
+// ---------------------------------------------------------------- configurações
+
+/** { onefichierKey } — guardado no volume de dados */
+let settings = {};
+async function saveSettings(body) {
+  if (typeof body.onefichierKey === "string") settings.onefichierKey = body.onefichierKey.trim() || undefined;
+  await writeJson(SETTINGS_FILE, settings);
+  return publicSettings();
+}
+const publicSettings = () => ({ onefichier: !!settings.onefichierKey });
+
+// ---------------------------------------------------------------- rastreadores (torrent)
+
+// lista reserva, usada até a lista atualizada ser baixada
+let trackers = [
+  "udp://tracker.opentrackr.org:1337/announce",
+  "udp://open.demonii.com:1337/announce",
+  "udp://open.stealth.si:80/announce",
+  "udp://tracker.torrent.eu.org:451/announce",
+  "udp://exodus.desync.com:6969/announce",
+  "udp://explodie.org:6969/announce",
+  "udp://tracker.dler.org:6969/announce",
+  "udp://tracker.tiny-vps.com:6969/announce",
+  "http://tracker.opentrackr.org:1337/announce",
+];
+
+const parseTrackers = (text) =>
+  [...new Set(String(text).split(/\s+/).filter((t) => /^(udp|https?|wss?):\/\/[^\s,]+$/i.test(t)))].slice(0, 120);
+
+async function loadTrackers() {
+  const saved = parseTrackers(await fsp.readFile(TRACKERS_FILE, "utf8").catch(() => ""));
+  if (saved.length) trackers = saved;
+}
+
+/** Baixa a lista pública de rastreadores e aplica nos próximos downloads. */
+async function updateTrackers() {
+  try {
+    const res = await fetch(TRACKERS_URL, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = parseTrackers(await res.text());
+    if (list.length < 5) throw new Error("lista vazia");
+    trackers = list;
+    await fsp.writeFile(TRACKERS_FILE, list.join("\n"));
+    await aria2("changeGlobalOption", { "bt-tracker": list.join(",") });
+    log(`rastreadores: ${list.length} atualizados`);
+  } catch (e) {
+    log("rastreadores:", e.message);
+  }
+}
+
+// ---------------------------------------------------------------- sites de arquivos
+// Converte o link da página (Gofile, Mediafire, Pixeldrain...) no link do arquivo.
+// Baseado nos resolvedores do Hydra Launcher (github.com/hydralauncher/hydra).
+
+const UA = BROWSER_HEADERS["user-agent"];
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+const isHost = (u, domains) => { const h = hostOf(u); return domains.some((d) => h === d || h.endsWith("." + d)); };
+const timeout = (ms = 20_000) => AbortSignal.timeout(ms);
+
+// --- Pixeldrain
+async function resolvePixeldrain(uri) {
+  const id = new URL(uri).pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9]+)/)?.[1];
+  if (!id) throw new Error("Link do Pixeldrain não reconhecido (pastas /l/ não são suportadas)");
+  const res = await fetch(`https://pixeldrain.com/api/file/${id}/info`, { headers: { "user-agent": UA }, signal: timeout() });
+  if (res.status === 404) throw new Error("Arquivo não encontrado no Pixeldrain (apagado ou expirado)");
+  const info = await res.json().catch(() => ({}));
+  if (!res.ok || info.availability || info.can_download === false) {
+    throw new Error("O Pixeldrain não liberou este arquivo agora (limite diário ou arquivo indisponível). Tente mais tarde.");
+  }
+  return { url: `https://pixeldrain.com/api/file/${id}?download` };
+}
+
+// --- Mediafire
+async function resolveMediafire(uri, depth = 0) {
+  if (/^https?:\/\/download\d+\.mediafire\.com\//i.test(uri)) return { url: uri };
+  const res = await fetch(uri.replace(/^http:/i, "https:"), { headers: { "user-agent": UA }, signal: timeout(30_000) });
+  if (res.status === 404) throw new Error("Arquivo não encontrado no Mediafire");
+  if (!res.ok) throw new Error(`O Mediafire respondeu HTTP ${res.status}`);
+  const html = await res.text();
+  const direct = html.match(/["'](https?:\/\/download\d+\.mediafire\.com\/[^"']+)["']/);
+  if (direct) return { url: direct[1] };
+  const pre = html.match(/["']((?:https?:)?\/\/(?:www\.)?mediafire\.com\/(?:file|view|download)\/[^"'?]+\?dkey=[^"']+)["']/);
+  if (pre && depth < 1) return resolveMediafire(pre[1].startsWith("//") ? "https:" + pre[1] : pre[1], depth + 1);
+  throw new Error("Não achei o arquivo na página do Mediafire (pode ter sido removido)");
+}
+
+// --- Gofile (conta de visitante + "website token", como o site faz no navegador)
+const gofile = { token: null, secret: null, lang: "en-US", file: path.join(DATA_DIR, "gofile-token.json") };
+
+function gofileHeaders(token) {
+  const h = { "user-agent": UA, accept: "application/json", origin: "https://gofile.io", referer: "https://gofile.io/" };
+  if (token) h.authorization = `Bearer ${token}`;
+  return h;
+}
+
+/** Roda o script do Gofile isolado e descobre o segredo usado no X-Website-Token. */
+function extractGofileSecret(script) {
+  let captured;
+  const nav = { userAgent: "HangarUA", language: "HangarLang" };
+  const ctx = vm.createContext({
+    appdata: {}, crypto: crypto.webcrypto, Date, Math, URLSearchParams, navigator: nav,
+    console: { log() {}, warn() {}, error() {} },
+    window: { crypto: crypto.webcrypto, location: { hostname: "gofile.io", search: "" }, navigator: nav },
+  });
+  vm.runInContext(script, ctx, { timeout: 1000 });
+  if (typeof ctx.generateWT !== "function") throw new Error("gerador do token não encontrado");
+  ctx._sha256 = (x) => { captured = String(x); return "0".repeat(64); };
+  vm.runInContext('generateWT("HangarToken")', ctx, { timeout: 1000 });
+  const prefix = "HangarUA::HangarLang::HangarToken::";
+  if (!captured?.startsWith(prefix)) throw new Error("o formato do token do Gofile mudou");
+  const secret = captured.slice(prefix.length).split("::").slice(1).join("::").trim();
+  if (!secret) throw new Error("segredo do Gofile vazio");
+  return secret;
+}
+
+async function gofileSecret() {
+  if (gofile.secret) return gofile.secret;
+  const urls = ["https://gofile.io/dist/js/wt.obf.js", "https://gofile.io/js/wt.obf.js"];
+  try {
+    const html = await (await fetch("https://gofile.io/", { headers: { "user-agent": UA, accept: "text/html" }, signal: timeout() })).text();
+    const m = html.match(/<script[^>]+src=["']([^"']*wt[^"'/]*\.js)["']/i);
+    if (m) {
+      const u = new URL(m[1], "https://gofile.io/");
+      // só aceita scripts do próprio Gofile
+      if (u.protocol === "https:" && (u.hostname === "gofile.io" || u.hostname.endsWith(".gofile.io"))) urls.unshift(u.href);
+    }
+  } catch { /* usa os endereços conhecidos */ }
+  let last;
+  for (const u of new Set(urls)) {
+    try {
+      const res = await fetch(u, { headers: { "user-agent": UA, referer: "https://gofile.io/" }, signal: timeout() });
+      const js = await res.text();
+      if (!res.ok || js.trimStart().startsWith("<")) throw new Error(`HTTP ${res.status}`);
+      return (gofile.secret = extractGofileSecret(js));
+    } catch (e) { last = e; }
+  }
+  throw new Error(`Não consegui preparar o acesso ao Gofile (${last?.message})`);
+}
+
+async function gofileWT(token) {
+  const slot = Math.floor(Date.now() / 1000 / 14400);
+  const raw = `${UA}::${gofile.lang}::${token}::${slot}::${await gofileSecret()}`;
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+async function gofileToken(force = false) {
+  if (!force && gofile.token) return gofile.token;
+  if (!force) {
+    const saved = await readJson(gofile.file, null);
+    if (saved?.token) return (gofile.token = saved.token);
+  }
+  const res = await fetch("https://api.gofile.io/accounts", {
+    method: "POST",
+    headers: { ...gofileHeaders(), "x-website-token": await gofileWT(""), "x-bl": gofile.lang },
+    signal: timeout(),
+  });
+  const body = await res.json().catch(() => null);
+  if (body?.status === "error-rateLimit" || res.status === 429) throw new Error("O Gofile limitou os pedidos. Tente de novo em alguns minutos.");
+  if (body?.status !== "ok" || !body.data?.token) throw new Error(`O Gofile não criou a conta de visitante (${body?.status || "HTTP " + res.status})`);
+  gofile.token = body.data.token;
+  await writeJson(gofile.file, { token: gofile.token, at: Date.now() });
+  return gofile.token;
+}
+
+const GOFILE_ERRORS = {
+  "error-notFound": "Arquivo não encontrado no Gofile (apagado ou expirado)",
+  "error-passwordRequired": "Esse arquivo do Gofile tem senha",
+  "error-notPremium": "O Gofile só libera esse conteúdo para contas premium",
+  "error-rateLimit": "O Gofile limitou os pedidos. Tente de novo em alguns minutos.",
+};
+class GofileTokenError extends Error {}
+
+async function gofileFind(id, token, seen = new Set()) {
+  if (seen.has(id) || seen.size > 20) return null;
+  seen.add(id);
+  const qs = new URLSearchParams({ page: "1", pageSize: "1000", sortField: "createTime", sortDirection: "-1" });
+  const res = await fetch(`https://api.gofile.io/contents/${encodeURIComponent(id)}?${qs}`, {
+    headers: { ...gofileHeaders(token), "x-website-token": await gofileWT(token), "x-bl": gofile.lang },
+    signal: timeout(),
+  });
+  const body = await res.json().catch(() => null);
+  const status = body?.status || (res.status === 429 ? "error-rateLimit" : `HTTP ${res.status}`);
+  if (/wrongToken|notAuthenticated|badToken/i.test(status) || res.status === 401) throw new GofileTokenError(status);
+  if (status !== "ok" || !body.data) throw new Error(GOFILE_ERRORS[status] || `O Gofile respondeu ${status}`);
+  const data = body.data;
+  if (data.canAccess === false) throw new Error(data.password ? GOFILE_ERRORS["error-passwordRequired"] : "Esse conteúdo do Gofile é privado ou expirou");
+  if (data.type === "file") return data.link || null;
+  const children = Object.values(data.children || {});
+  const file = children.find((c) => c.type === "file" && c.link);
+  if (file) return file.link;
+  for (const c of children) {
+    if (c.type === "folder" && c.canAccess !== false) {
+      const link = await gofileFind(c.id, token, seen);
+      if (link) return link;
+    }
+  }
+  return null;
+}
+
+async function resolveGofile(uri) {
+  const id = new URL(uri).pathname.match(/^\/d\/([A-Za-z0-9-]+)/)?.[1];
+  if (!id) throw new Error("Link do Gofile não reconhecido (esperado gofile.io/d/…)");
+  let token = await gofileToken();
+  let link;
+  try {
+    link = await gofileFind(id, token);
+  } catch (e) {
+    if (!(e instanceof GofileTokenError)) throw e;
+    token = await gofileToken(true); // conta de visitante expirou: cria outra
+    link = await gofileFind(id, token);
+  }
+  if (!link) throw new Error("Nenhum arquivo encontrado nessa pasta do Gofile");
+  return { url: link, headers: [`Cookie: accountToken=${token}`] };
+}
+
+// --- 1fichier (somente com chave de API de conta premium; a API oficial gera o link)
+const ONEFICHIER_DOMAINS = ["1fichier.com", "alterupload.com", "cjoint.net", "desfichiers.com", "dfichiers.com",
+  "megadl.fr", "mesfichiers.org", "piecejointe.net", "pjointe.com", "tenvoi.com", "dl4free.com"];
+
+async function resolve1fichier(uri) {
+  if (!settings.onefichierKey) {
+    throw new Error("O 1fichier só permite download automático com conta premium. Coloque sua chave de API em Fontes → Contas, ou baixe pelo navegador.");
+  }
+  const res = await fetch("https://api.1fichier.com/v1/download/get_token.cgi", {
+    method: "POST",
+    headers: { authorization: `Bearer ${settings.onefichierKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ url: uri }),
+    signal: timeout(),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.status !== "OK" || !body.url) throw new Error(`O 1fichier recusou: ${body.message || "HTTP " + res.status}`);
+  return { url: body.url };
+}
+
+// --- Rootz
+async function resolveRootz(uri) {
+  const id = new URL(uri).pathname.match(/^\/d\/([^/]+)/)?.[1];
+  if (!id) throw new Error("Link do Rootz não reconhecido (esperado rootz.so/d/…)");
+  const base = "https://www.rootz.so";
+  const page = await fetch(`${base}/d/${id}`, { headers: { "user-agent": UA, accept: "text/html" }, signal: timeout() });
+  if (page.status === 404) throw new Error("Arquivo não encontrado no Rootz");
+  const token = (await page.text()).match(/\\?"pageToken\\?"\s*:\s*\\?"([^"\\]+)/)?.[1];
+  if (!token) throw new Error("Não consegui ler a página do Rootz");
+  const res = await fetch(`${base}/api/files/download-by-short?shortId=${encodeURIComponent(id)}`, {
+    headers: { "user-agent": UA, accept: "application/json", referer: `${base}/d/${id}`, "x-page-token": token },
+    signal: timeout(),
+  });
+  const body = await res.json().catch(() => ({}));
+  const d = body.data;
+  if (!body.success || !d?.fileId) throw new Error(`Rootz: ${body.error || "HTTP " + res.status}`);
+  if (d.status && d.status !== "active") throw new Error(`Rootz: arquivo ${d.status}`);
+  if (d.downloadAllowed === false) throw new Error("Rootz: download não permitido");
+  if (d.passwordProtected) throw new Error("Rootz: arquivo com senha");
+  return { url: `${base}/api/files/proxy-download/${d.fileId}` };
+}
+
+// --- FileKeeper (XFileSharing: espera a contagem da página e envia o formulário)
+async function resolveFileKeeper(uri) {
+  const origin = "https://filekeeper.net";
+  if (new URL(uri).origin !== origin) throw new Error("Link do FileKeeper não reconhecido");
+  const cookies = new Map();
+  const request = async (url, init = {}) => {
+    for (let i = 0; i <= 5; i++) {
+      const res = await fetch(url, {
+        ...init, redirect: "manual", signal: timeout(30_000),
+        headers: { ...init.headers, "user-agent": UA, cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; ") },
+      });
+      for (const c of res.headers.getSetCookie()) {
+        const pair = c.split(";")[0], eq = pair.indexOf("=");
+        if (eq > 0) cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
+      }
+      const loc = res.headers.get("location");
+      if (!loc) return { res, url, left: false };
+      await res.body?.cancel();
+      url = new URL(loc, url).href;
+      if (new URL(url).origin !== origin) return { res, url, left: true };
+      init = {};
+    }
+    throw new Error("O FileKeeper redirecionou vezes demais");
+  };
+  const page = await request(uri);
+  if (page.res.status === 404) throw new Error("Arquivo não encontrado no FileKeeper");
+  if (!page.res.ok || page.left) throw new Error(`O FileKeeper respondeu HTTP ${page.res.status}`);
+  const html = await page.res.text();
+  const read = (n) => new RegExp(`data-${n}="([^"]*)"`).exec(html)?.[1];
+  const code = read("code");
+  if (!code) throw new Error("Não achei o formulário de download do FileKeeper");
+  if (read("has-password") === "true") throw new Error("Esse arquivo do FileKeeper tem senha");
+  if (read("has-captcha") === "true") throw new Error("O FileKeeper pediu captcha para este arquivo; baixe pelo navegador");
+  await sleep(Math.min(Number(read("countdown")) || 0, 30) * 1000);
+  const out = await request(page.url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", referer: page.url },
+    body: new URLSearchParams({ op: "download2", id: code, rand: read("rand") ?? "", referer: read("referer") ?? "",
+      method_free: read("method") || "Free download", down_direct: "1" }),
+  });
+  if (!out.left) throw new Error("O FileKeeper não devolveu o link do arquivo");
+  return { url: out.url };
+}
+
+const HOSTERS = [
+  { name: "Gofile", domains: ["gofile.io"], resolve: resolveGofile },
+  { name: "Pixeldrain", domains: ["pixeldrain.com", "pixeldra.in"], resolve: resolvePixeldrain },
+  { name: "Mediafire", domains: ["mediafire.com"], resolve: resolveMediafire },
+  { name: "1fichier", domains: ONEFICHIER_DOMAINS, resolve: resolve1fichier },
+  { name: "Rootz", domains: ["rootz.so"], resolve: resolveRootz },
+  { name: "FileKeeper", domains: ["filekeeper.net"], resolve: resolveFileKeeper },
+];
+// sites conhecidos que não dá para baixar direto do servidor
+const UNSUPPORTED = [
+  { domains: ["mega.nz", "mega.io"], msg: "O MEGA não é suportado: os arquivos são criptografados e só o site deles abre." },
+  { domains: ["drive.google.com"], msg: "O Google Drive não é suportado ainda; baixe pelo navegador." },
+];
+
+/** Resolve um link http(s) e confere se ele entrega um arquivo, e não uma página. */
+async function resolveHttp(uri) {
+  const bad = UNSUPPORTED.find((u) => isHost(uri, u.domains));
+  if (bad) throw new Error(bad.msg);
+  const hoster = HOSTERS.find((h) => isHost(uri, h.domains));
+  let target = { url: uri, headers: [] };
+  if (hoster) {
+    try {
+      target = { headers: [], ...(await hoster.resolve(uri)) };
+    } catch (e) {
+      log(`${hoster.name}: ${e.message}`);
+      const msg = String(e.message || e);
+      throw new Error(msg.toLowerCase().includes(hoster.name.toLowerCase()) ? msg : `${hoster.name}: ${msg}`);
+    }
+  }
+  if (uriKind(target.url) === "torrent") return target;
+  // testa o primeiro byte: se vier HTML, o aria2 só baixaria a página
+  const extra = Object.fromEntries(target.headers.map((h) => [h.slice(0, h.indexOf(":")).trim(), h.slice(h.indexOf(":") + 1).trim()]));
+  try {
+    const res = await fetch(target.url, { headers: { "user-agent": UA, range: "bytes=0-0", ...extra }, signal: timeout() });
+    res.body?.cancel().catch(() => {});
+    const type = (res.headers.get("content-type") || "").toLowerCase();
+    if (res.status === 404 || res.status === 410) throw new Error(`Arquivo não encontrado (HTTP ${res.status})`);
+    if (type.includes("text/html")) {
+      throw new Error(hoster
+        ? `${hoster.name} devolveu uma página em vez do arquivo. Tente de novo mais tarde.`
+        : `Esse link abre uma página do site ${hostOf(uri)}, não o arquivo. Esse site ainda não é suportado pelo Hangar.`);
+    }
+  } catch (e) {
+    if (e.name !== "TimeoutError" && !/fetch failed/i.test(e.message)) throw e;
+    // falha de rede no teste: deixa o aria2 tentar mesmo assim
+  }
+  return target;
 }
 
 // ---------------------------------------------------------------- aria2
@@ -506,7 +882,24 @@ function startAria2() {
     `--dht-file-path=${path.join(DATA_DIR, "dht.dat")}`,
     "--console-log-level=warn",
     "--summary-interval=0",
+    // torrent: rastreadores públicos e ponto de entrada do DHT, senão magnets
+    // sem rastreador nunca acham pares na primeira execução
+    `--bt-tracker=${trackers.join(",")}`,
+    "--dht-entry-point=dht.transmissionbt.com:6881",
+    "--bt-max-peers=100",
+    "--bt-request-peer-speed-limit=5M",
+    "--bt-tracker-connect-timeout=15",
+    "--bt-tracker-timeout=15",
+    // o DNS assíncrono do aria2 falha com frequência dentro do Docker
+    "--async-dns=false",
+    "--disable-ipv6=true",
+    // http: sites de arquivos recusam clientes que não parecem navegador
+    `--user-agent=${BROWSER_HEADERS["user-agent"]}`,
+    "--content-disposition-default-utf8=true",
+    "--max-tries=5",
+    "--retry-wait=10",
   ];
+  if (fs.existsSync("/etc/ssl/certs/ca-certificates.crt")) args.push("--ca-certificate=/etc/ssl/certs/ca-certificates.crt");
   aria2Proc = spawn("aria2c", args, { stdio: ["ignore", "inherit", "inherit"] });
   aria2Proc.on("exit", (code) => {
     log(`aria2 saiu (código ${code}); reiniciando em 5s`);
@@ -548,14 +941,6 @@ async function waitForAria2() {
 // nomes amigáveis por gid
 let names = {};
 
-/** Converte links de hosters simples em link direto quando possível. */
-function resolveUri(uri) {
-  const u = uri.trim();
-  const pd = u.match(/^https?:\/\/pixeldrain\.com\/u\/([A-Za-z0-9]+)/i);
-  if (pd) return `https://pixeldrain.com/api/file/${pd[1]}?download`;
-  return u;
-}
-
 function uriKind(uri) {
   if (/^magnet:/i.test(uri)) return "magnet";
   if (/\.torrent(\?|$)/i.test(uri)) return "torrent";
@@ -564,11 +949,17 @@ function uriKind(uri) {
 }
 
 async function addDownload(uri, title) {
-  if (uriKind(uri) === "outro") throw new Error("Tipo de link não suportado");
+  uri = String(uri || "").trim();
+  const kind = uriKind(uri);
+  if (kind === "outro") throw new Error("Tipo de link não suportado");
+  // sites de arquivos: troca o link da página pelo link do arquivo
+  const target = kind === "http" ? await resolveHttp(uri) : { url: uri, headers: [] };
   const folder = sanitizeFolder(title);
   const dir = path.join(GAMES_DIR, folder);
   await fsp.mkdir(dir, { recursive: true });
-  const gid = await aria2("addUri", [resolveUri(uri)], { dir });
+  const opts = { dir };
+  if (target.headers?.length) opts.header = target.headers;
+  const gid = await aria2("addUri", [target.url], opts);
   names[gid] = { title: title || folder, folder, uri, addedAt: Date.now() };
   await writeJson(NAMES_FILE, names);
   return gid;
@@ -741,6 +1132,8 @@ const routes = [
     const details = m.appid ? await getDetails(m.appid) : null;
     return { key, title: details?.name || m.name || cleanTitle(title), meta: m, details, options };
   }],
+  ["GET", /^\/api\/settings$/, async () => publicSettings()],
+  ["POST", /^\/api\/settings$/, async (req) => saveSettings(await readBody(req))],
   ["GET", /^\/api\/downloads$/, async () => listDownloads()],
   ["POST", /^\/api\/downloads$/, async (req) => {
     const { uri, title } = await readBody(req);
@@ -812,8 +1205,12 @@ await fsp.mkdir(COVERS_DIR, { recursive: true });
 await fsp.mkdir(DETAILS_DIR, { recursive: true });
 meta = await readJson(META_FILE, {});
 names = await readJson(NAMES_FILE, {});
+settings = await readJson(SETTINGS_FILE, {});
+await loadTrackers();
 await loadSources();
 startAria2();
 await waitForAria2();
+updateTrackers();
+setInterval(updateTrackers, DAY).unref();
 setInterval(refreshSources, REFRESH_HOURS * 3600_000).unref();
 server.listen(PORT, () => log(`Hangar em http://0.0.0.0:${PORT} — salvando em ${GAMES_DIR}`));

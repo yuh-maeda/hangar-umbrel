@@ -270,6 +270,12 @@
     <p class="hint">Aceita o formato das fontes do Hydra Launcher: um JSON com <code>name</code> e uma lista <code>downloads</code>, onde cada item tem <code>title</code>, <code>uris</code>, <code>fileSize</code> e <code>uploadDate</code>.</p>
     <p class="hint">Se o site da fonte bloquear o servidor, abra o link no navegador, salve o arquivo e use <b>Importar arquivo</b>. Fontes importadas não se atualizam sozinhas: importe de novo quando quiser atualizar.</p>
     <div class="rows" id="sources" style="margin-top:22px"></div>
+    <h2 class="shelf">Contas</h2>
+    <form id="settingsForm" style="display:flex;gap:8px;flex-wrap:wrap;max-width:820px">
+      <input class="field" id="onefichierKey" type="password" autocomplete="off" placeholder="Chave de API do 1fichier (conta premium)" style="flex:1 1 300px">
+      <button class="btn quiet">Salvar</button>
+    </form>
+    <p class="hint" id="settingsHint">Gofile, Pixeldrain, Mediafire, Rootz e FileKeeper funcionam sem conta. O 1fichier só libera download automático para contas premium: pegue a chave em 1fichier.com → Parâmetros → API.</p>
   </section>
 </main>
 
@@ -290,7 +296,7 @@ const kindOf = (u) => /^magnet:/i.test(u) ? "magnet" : /\.torrent(\?|$)/i.test(u
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "link"; } };
 
 let toastT;
-function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", 3200); }
+function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : ""); clearTimeout(toastT); toastT = setTimeout(() => t.className = "toast", bad ? 7000 : 3200); }
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "content-type": "application/json" }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -302,7 +308,10 @@ async function api(path, opts = {}) {
 // ---------- capas (carregadas quando aparecem na tela)
 const metaCache = new Map();
 function getMeta(title) {
-  if (!metaCache.has(title)) metaCache.set(title, api("/api/meta?t=" + encodeURIComponent(title)).catch(() => ({ appid: null })));
+  // falhas (rede ou limite da Steam) saem do cache para tentar de novo depois
+  if (!metaCache.has(title)) metaCache.set(title, api("/api/meta?t=" + encodeURIComponent(title))
+    .then((m) => { if (m.retry) setTimeout(() => metaCache.delete(title), 30000); return m; })
+    .catch(() => { metaCache.delete(title); return { appid: null }; }));
   return metaCache.get(title);
 }
 function loadImg(el, srcs, cls = "") {
@@ -444,9 +453,9 @@ $("#sheet").addEventListener("click", async (e) => {
   if (shot) { $("#lightbox img").src = shot.dataset.full; $("#lightbox").classList.add("on"); return; }
   const b = e.target.closest("button[data-o]"); if (!b || !currentGame) return;
   const o = currentGame.options[b.dataset.o];
-  b.disabled = true;
-  try { await api("/api/downloads", { method: "POST", body: { uri: o.uris[b.dataset.u], title: currentGame.title } }); toast(`Baixando ${currentGame.title}`); pollCount(); }
-  catch (err) { toast(err.message, true); b.disabled = false; }
+  b.disabled = true; const label = b.innerHTML; b.textContent = "Preparando…";
+  try { await api("/api/downloads", { method: "POST", body: { uri: o.uris[b.dataset.u], title: currentGame.title } }); toast(`Baixando ${currentGame.title}`); pollCount(); b.innerHTML = label; }
+  catch (err) { toast(err.message, true); b.disabled = false; b.innerHTML = label; }
 });
 $("#lightbox").onclick = () => $("#lightbox").classList.remove("on");
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if ($("#lightbox").classList.contains("on")) $("#lightbox").classList.remove("on"); else closeSheet(); } });
@@ -522,6 +531,7 @@ $("#library").onclick = async (e) => {
 // ---------- fontes
 const plural = (n) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "item" : "itens"}`;
 async function loadSources() {
+  api("/api/settings").then((st) => { $("#onefichierKey").placeholder = st.onefichier ? "Chave do 1fichier salva (digite outra para trocar)" : "Chave de API do 1fichier (conta premium)"; }).catch(() => {});
   const list = await api("/api/sources").catch(() => []);
   $("#sources").innerHTML = list.length ? list.map((s) => `
     <div class="src"><div><div style="font-weight:600">${esc(s.name)}</div>
@@ -549,6 +559,11 @@ $("#sourceFile").onchange = async (e) => {
   } catch (err) { toast(err.message, true); }
   label.textContent = "Importar arquivo"; input.value = "";
   loadSources(); loadStatus();
+};
+$("#settingsForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try { const st = await api("/api/settings", { method: "POST", body: { onefichierKey: $("#onefichierKey").value } }); $("#onefichierKey").value = ""; toast(st.onefichier ? "Chave do 1fichier salva" : "Chave do 1fichier removida"); loadSources(); }
+  catch (err) { toast(err.message, true); }
 };
 $("#sources").onclick = async (e) => {
   const b = e.target.closest("button[data-src]"); if (!b || !confirm("Remover esta fonte?")) return;
