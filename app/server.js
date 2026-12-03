@@ -94,7 +94,7 @@ const gameKey = (title) => normalize(cleanTitle(title));
 
 // ------------------------------------------------------------- sources
 
-/** @type {{id:string,name:string,url:string,count:number,updatedAt:string|null,error:string|null}[]} */
+/** @type {{id:string,name:string,url:string|null,file?:string,count:number,updatedAt:string|null,error:string|null}[]} */
 let sources = [];
 /** índice em memória: { sourceId, sourceName, title, uris, fileSize, uploadDate, key } */
 let index = [];
@@ -128,17 +128,44 @@ async function rebuildIndex() {
   log(`índice: ${index.length} itens de ${sources.length} fonte(s)`);
 }
 
-async function fetchSource(url) {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(60_000),
-    headers: { "user-agent": "Hangar/1.0" },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+// Sites atrás do Cloudflare recusam pedidos que não parecem vir de um navegador.
+const BROWSER_HEADERS = {
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  accept: "application/json,text/plain,*/*",
+  "accept-language": "pt-BR,pt;q=0.9,en;q=0.8",
+};
+
+/** Confere se o JSON está no formato de fonte (name + downloads[]). */
+function validateSource(data) {
   if (!data || typeof data.name !== "string" || !Array.isArray(data.downloads)) {
     throw new Error("JSON não está no formato de fonte esperado (name + downloads[])");
   }
   return data;
+}
+
+async function fetchSource(url) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(60_000),
+    headers: BROWSER_HEADERS,
+  });
+  if (res.status === 403 || res.status === 503) {
+    throw new Error(
+      `O site recusou o acesso do servidor (HTTP ${res.status}). Abra o link no navegador, salve o arquivo e use "Importar arquivo".`
+    );
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    if (/<html/i.test(text)) {
+      throw new Error('O site respondeu com uma página em vez do JSON (provável verificação anti-robô). Use "Importar arquivo".');
+    }
+    throw new Error("A resposta não é um JSON válido");
+  }
+  return validateSource(data);
 }
 
 async function addSource(url) {
@@ -161,6 +188,34 @@ async function addSource(url) {
   return src;
 }
 
+/** Importa uma fonte enviada como arquivo (não se atualiza sozinha). */
+async function importSource(fileName, text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("O arquivo não é um JSON válido");
+  }
+  validateSource(data);
+  const id = crypto.createHash("sha1").update("file:" + data.name).digest("hex").slice(0, 10);
+  await writeJson(path.join(SOURCES_DIR, id + ".json"), data);
+  const src = {
+    id,
+    name: data.name,
+    url: null,
+    file: fileName,
+    count: data.downloads.length,
+    updatedAt: new Date().toISOString(),
+    error: null,
+  };
+  const i = sources.findIndex((s) => s.id === id);
+  if (i >= 0) sources[i] = src;
+  else sources.push(src);
+  await writeJson(SOURCES_FILE, sources);
+  await rebuildIndex();
+  return src;
+}
+
 async function removeSource(id) {
   sources = sources.filter((s) => s.id !== id);
   await fsp.rm(path.join(SOURCES_DIR, id + ".json"), { force: true });
@@ -174,6 +229,7 @@ async function refreshSources() {
   refreshing = true;
   try {
     for (const src of sources) {
+      if (!src.url) continue; // fontes importadas de arquivo não têm link
       try {
         const data = await fetchSource(src.url);
         await writeJson(path.join(SOURCES_DIR, src.id + ".json"), data);
@@ -641,12 +697,20 @@ function send(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-async function readBody(req) {
-  let raw = "";
+/** Lê o corpo bruto do pedido como Buffer, com limite de tamanho. */
+async function readRaw(req, limit) {
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1e6) throw new Error("corpo muito grande");
+    size += chunk.length;
+    if (size > limit) throw new Error("Arquivo muito grande");
+    chunks.push(chunk);
   }
+  return Buffer.concat(chunks);
+}
+
+async function readBody(req) {
+  const raw = (await readRaw(req, 1e6)).toString("utf8");
   return raw ? JSON.parse(raw) : {};
 }
 
@@ -659,6 +723,11 @@ const routes = [
   })],
   ["GET", /^\/api\/sources$/, async () => sources],
   ["POST", /^\/api\/sources$/, async (req) => addSource(String((await readBody(req)).url || "").trim())],
+  ["POST", /^\/api\/sources\/import$/, async (req, _m, url) => {
+    const name = String(url.searchParams.get("name") || "fonte.json");
+    const raw = await readRaw(req, 200 * 1024 * 1024);
+    return importSource(name, raw.toString("utf8"));
+  }],
   ["POST", /^\/api\/sources\/refresh$/, async () => { await refreshSources(); return sources; }],
   ["DELETE", /^\/api\/sources\/([a-f0-9]+)$/, async (_r, m) => { await removeSource(m[1]); return { ok: true }; }],
   ["GET", /^\/api\/search$/, async (_r, _m, url) => search(url.searchParams.get("q") || "")],
