@@ -2,7 +2,7 @@ manifestVersion: 1
 id: yuri-hangar
 category: files
 name: Hangar
-version: "0.2.1"
+version: "0.2.2"
 tagline: Seu hangar de jogos — baixe e guarde tudo na rede de casa
 description: >-
   O Hangar baixa jogos direto no seu Umbrel e guarda tudo numa pasta da rede.
@@ -14,13 +14,12 @@ description: >-
 
   Não executa jogos — serve só para baixar e armazenar.
 releaseNotes: >-
-  Corrige a imagem da 0.2.0, que foi publicada com o código da 0.1.1: links
-  do Gofile e de outros sites baixavam só a página (alguns KB) e as capas não
-  tinham melhorado. Tudo abaixo agora vale de verdade.
-  Torrents encontram mais conexões (lista pública de rastreadores e DHT).
-  Links do Gofile, Pixeldrain, Mediafire, Rootz e FileKeeper agora baixam o
-  arquivo em vez da página; o 1fichier funciona com chave de API premium.
-  Mais jogos ganham capa e detalhes da Steam.
+  Capas mais certeiras: os nomes das fontes são limpos como no Hydra
+  (versões, grupos, "Free Download", nomes de arquivo com _ e .), e DLCs,
+  trilhas sonoras e artbooks não são mais confundidos com o jogo. O download
+  agora guarda o jogo da Steam escolhido, então a lista de downloads e a
+  Biblioteca mostram a capa certa mesmo quando o arquivo tem outro nome.
+  As capas são procuradas de novo uma vez após a atualização.
 developer: yuh-maeda
 website: https://github.com/yuh-maeda/hangar-umbrel
 dependencies: []

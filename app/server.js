@@ -29,6 +29,8 @@ const ARIA2_SECRET = crypto.randomBytes(16).toString("hex");
 const SOURCES_DIR = path.join(DATA_DIR, "sources");
 const SOURCES_FILE = path.join(DATA_DIR, "sources.json");
 const NAMES_FILE = path.join(DATA_DIR, "download-names.json");
+// pasta da biblioteca -> { title, appid }: a capa vem do jogo escolhido, não do nome do arquivo
+const LIBRARY_FILE = path.join(DATA_DIR, "library.json");
 const SESSION_FILE = path.join(DATA_DIR, "aria2.session");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const TRACKERS_FILE = path.join(DATA_DIR, "trackers.txt");
@@ -76,19 +78,33 @@ function isInside(parent, child) {
 }
 
 /** Tira versão, grupo de repack, edição etc. para achar o jogo "de verdade". */
+// Inspirado no formatName do Hydra (src/shared/index.ts), com regras extras para
+// títulos de fontes: o Hydra faz essa associação no servidor dele.
 function cleanTitle(raw) {
-  let s = String(raw || "");
-  // nomes estilo scene: Jogo.Nome.v1.2-GRUPO
-  if (!/\s/.test(s) && /[._]/.test(s)) s = s.replace(/(-[A-Za-z0-9]+)+$/, "").replace(/[._]v\d[\w.]*/gi, " ").replace(/[._]/g, " ");
+  let s = String(raw || "")
+    .replace(/ /g, " ")
+    // sufixo de site: Jogo-SteamRIP.com, Jogo [www.site.org]
+    .replace(/[\s\-[(](?:www\.)?[a-z][a-z0-9]*\.(?:com|net|org|io|cc|to|ru|info|xyz|me|gg)\b\]?/gi, " ")
+    .trim();
+  // nomes estilo scene/arquivo: Jogo.Nome.v1.2-GRUPO, jogo_nome_edition_4.04a_update_2
+  if (!/\s/.test(s) && /[._]/.test(s)) {
+    s = s.replace(/(-[A-Za-z0-9]+)+$/, "")
+      .replace(/[._]v?\d+\.\d.*$/i, "") // tudo depois da versão é lixo
+      .replace(/[._]v\d[\w.]*/gi, " ")
+      .replace(/[._]/g, " ");
+  }
   s = s
     .replace(/[®™©]/g, "")
+    .replace(/\bfree download\b/gi, " ")
     .replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}/g, " ")
+    // "Jogo / Outro nome | RePack": fica só o primeiro nome
+    .split(/\s+[/|]\s+/)[0]
     .split(/\s+\+\s+|\s+[–—]\s+|\s+-\s+(?=v?\d|build|update|repack|multi)/i)[0]
     .replace(/\b(v|ver\.?|version)\s?\d[\w.\-]*/gi, " ")
     .replace(/\bbuild\s?\d+\b/gi, " ")
     .replace(/\b(repack|multi\d*|x64|x86|goty|dlcs?|update\s?\d*|portable|ost|fitgirl|dodi|elamigos|kaoskrew|steamrip|codex|plaza|skidrow|tenoke|rune|empress|flt|razor1911)\b/gi, " ")
     .replace(/\b(?:(?:deluxe|ultimate|complete|definitive|gold|premium|game of the year|digital|enhanced|anniversary|collector'?s|special|standard|super|legendary)\s+)+edition\b/gi, " ")
-    .replace(/\bdirector'?s cut\b|\bedition\b/gi, " ")
+    .replace(/\bdirector[’']?s cut\b|\bfriend[’']?s pass\b|\bedition\b/gi, " ")
     .replace(/\s+/g, " ")
     .replace(/[\s:,;\-–—]+$/, "")
     .trim();
@@ -354,14 +370,24 @@ function similarity(a, b) {
   return inter / Math.max(ta.size, tb.length);
 }
 
-const META_V = 2;
+// itens da loja que não são o jogo em si (DLC, trilha sonora...)
+const EXTRA_RE = /\b(soundtrack|ost|artbook|art book|dlc|season pass|unlock|demo|playtest|pack|upgrade|costume|expansion|dedicated server|sdk|editor|wallpapers?|bonus content)\b/i;
+
+/** Semelhança entre o título da fonte e um item da Steam (os dois limpos do mesmo jeito). */
+function matchScore(term, steamName) {
+  let sc = similarity(cleanTitle(term), cleanTitle(steamName));
+  if (EXTRA_RE.test(steamName) && !EXTRA_RE.test(term)) sc *= 0.5;
+  return sc;
+}
+
+// v3: limpeza de nomes nova; refaz também os acertos antigos, que podiam ser DLC
+const META_V = 3;
 const inflight = new Map();
 async function resolveMeta(title) {
   const key = gameKey(title);
   if (!key) return { key, appid: null };
   const cached = meta[key];
-  // "não achou" de versões antigas (sem v) é refeito, pois a busca melhorou
-  if (cached && (cached.appid || (cached.v === META_V && Date.now() - cached.at < 7 * DAY))) return { key, ...cached };
+  if (cached?.v === META_V && (cached.appid || Date.now() - cached.at < 7 * DAY)) return { key, ...cached };
   if (inflight.has(key)) return inflight.get(key);
   const p = (async () => {
     let best = null, bestScore = 0;
@@ -372,7 +398,7 @@ async function resolveMeta(title) {
       ));
       for (const it of data.items || []) {
         if (it.type && it.type !== "app") continue;
-        const sc = similarity(term, it.name);
+        const sc = matchScore(term, it.name);
         if (sc > bestScore) { best = it; bestScore = sc; }
       }
       // termos encurtados precisam de uma semelhança maior
@@ -385,6 +411,7 @@ async function resolveMeta(title) {
           name: best.name,
           assetBase: String(best.tiny_image || "").replace(/[^/]*$/, ""),
           at: Date.now(),
+          v: META_V,
         }
       : { appid: null, at: Date.now(), v: META_V };
     meta[key] = entry;
@@ -948,7 +975,17 @@ function uriKind(uri) {
   return "outro";
 }
 
-async function addDownload(uri, title) {
+let library = {};
+
+/** ID da Steam do jogo: o que a tela do jogo mandou ou, sem ele, procura pelo título. */
+async function appidFor(title, appid) {
+  const n = Number(appid);
+  if (Number.isInteger(n) && n > 0) return n;
+  if (!title || /^download( manual)?$/i.test(title)) return null; // título padrão, não é nome de jogo
+  return (await resolveMeta(title).catch(() => null))?.appid || null;
+}
+
+async function addDownload(uri, title, appid) {
   uri = String(uri || "").trim();
   const kind = uriKind(uri);
   if (kind === "outro") throw new Error("Tipo de link não suportado");
@@ -960,8 +997,13 @@ async function addDownload(uri, title) {
   const opts = { dir };
   if (target.headers?.length) opts.header = target.headers;
   const gid = await aria2("addUri", [target.url], opts);
-  names[gid] = { title: title || folder, folder, uri, addedAt: Date.now() };
+  appid = await appidFor(title, appid);
+  names[gid] = { title: title || folder, folder, uri, appid, addedAt: Date.now() };
   await writeJson(NAMES_FILE, names);
+  if (appid || !library[folder]) {
+    library[folder] = { title: title || folder, appid };
+    await writeJson(LIBRARY_FILE, library);
+  }
   return gid;
 }
 
@@ -981,6 +1023,7 @@ function summarize(t) {
   return {
     gid: t.gid,
     title: meta?.title || btName || firstFile || t.gid,
+    appid: meta?.appid || null,
     status: t.status, // active | waiting | paused | error | complete | removed
     total,
     done,
@@ -1058,7 +1101,8 @@ async function listLibrary() {
         sizeCache.set(full, { mtime: st.mtimeMs, size });
       }
     }
-    out.push({ name: e.name, size, modified: st.mtime, isDir: e.isDirectory(), game: cleanTitle(e.name) });
+    const known = library[e.name];
+    out.push({ name: e.name, size, modified: st.mtime, isDir: e.isDirectory(), game: cleanTitle(known?.title || e.name), appid: known?.appid || null });
   }
   out.sort((a, b) => b.modified - a.modified);
   return out;
@@ -1136,8 +1180,8 @@ const routes = [
   ["POST", /^\/api\/settings$/, async (req) => saveSettings(await readBody(req))],
   ["GET", /^\/api\/downloads$/, async () => listDownloads()],
   ["POST", /^\/api\/downloads$/, async (req) => {
-    const { uri, title } = await readBody(req);
-    return { gid: await addDownload(String(uri || ""), String(title || "")) };
+    const { uri, title, appid } = await readBody(req);
+    return { gid: await addDownload(String(uri || ""), String(title || ""), appid) };
   }],
   ["POST", /^\/api\/downloads\/([a-f0-9]+)\/pause$/, async (_r, m) => aria2("pause", m[1])],
   ["POST", /^\/api\/downloads\/([a-f0-9]+)\/resume$/, async (_r, m) => aria2("unpause", m[1])],
@@ -1145,7 +1189,7 @@ const routes = [
     const meta = names[m[1]];
     if (!meta?.uri) throw new Error("Não sei o link original deste download");
     await removeDownload(m[1]);
-    return { gid: await addDownload(meta.uri, meta.title) };
+    return { gid: await addDownload(meta.uri, meta.title, meta.appid) };
   }],
   ["DELETE", /^\/api\/downloads\/([a-f0-9]+)$/, async (_r, m) => { await removeDownload(m[1]); return { ok: true }; }],
   ["GET", /^\/api\/library$/, async () => listLibrary()],
@@ -1205,6 +1249,7 @@ await fsp.mkdir(COVERS_DIR, { recursive: true });
 await fsp.mkdir(DETAILS_DIR, { recursive: true });
 meta = await readJson(META_FILE, {});
 names = await readJson(NAMES_FILE, {});
+library = await readJson(LIBRARY_FILE, {});
 settings = await readJson(SETTINGS_FILE, {});
 await loadTrackers();
 await loadSources();

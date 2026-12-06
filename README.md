@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="umbrelOS" src="https://img.shields.io/badge/umbrelOS-app-5351FB">
-  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.1-f0a93a">
+  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.2-f0a93a">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-5cc28a">
 </p>
 
@@ -161,10 +161,10 @@ Abra `http://localhost:3000`.
 2. Faça o commit **antes** de criar a tag (a imagem é gerada do commit da tag;
    o build falha se a tag não bater com a versão do `package.json`):
    ```bash
-   git commit -am "versão 0.2.1"    # primeiro o commit com o código novo
-   git push && git tag v0.2.1 && git push origin v0.2.1
+   git commit -am "versão 0.2.2"    # primeiro o commit com o código novo
+   git push && git tag v0.2.2 && git push origin v0.2.2
    ```
-3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.2.1`. Na primeira vez,
+3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.2.2`. Na primeira vez,
    deixe o pacote como **Public** em *Packages → hangar → Package settings*,
    senão o Umbrel não consegue baixar a imagem.
 
