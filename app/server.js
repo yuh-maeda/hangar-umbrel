@@ -10,6 +10,9 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { extractArchive, pickArchives } from "./extract.js";
+import { cleanPlayed, mainGenre, readClaims } from "./played.js";
+import { filterItems, parseSteamRows, sortGames } from "./catalog.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,10 +52,16 @@ async function readJson(file, fallback) {
   }
 }
 
-async function writeJson(file, data) {
-  const tmp = file + ".tmp";
-  await fsp.writeFile(tmp, JSON.stringify(data));
-  await fsp.rename(tmp, file);
+const writing = new Map(); // arquivo -> última gravação
+/** Grava em fila: duas gravações juntas do mesmo arquivo disputariam o .tmp. */
+function writeJson(file, data) {
+  const text = JSON.stringify(data);
+  const p = (writing.get(file) || Promise.resolve()).then(async () => {
+    await fsp.writeFile(file + ".tmp", text);
+    await fsp.rename(file + ".tmp", file);
+  });
+  writing.set(file, p.catch(() => {}));
+  return p;
 }
 
 const normalize = (s) =>
@@ -273,7 +282,7 @@ async function refreshSources() {
 }
 
 /** Agrupa itens (várias versões/fontes) por jogo. */
-function groupItems(items, limit) {
+function groupItems(items) {
   const groups = new Map();
   for (const it of items) {
     let g = groups.get(it.gkey);
@@ -281,7 +290,7 @@ function groupItems(items, limit) {
     g.options.push(it);
     if (String(it.uploadDate || "") > g.latest) g.latest = String(it.uploadDate || "");
   }
-  return [...groups.values()].slice(0, limit).map((g) => ({
+  return [...groups.values()].map((g) => ({
     key: g.key,
     title: g.title,
     count: g.options.length,
@@ -290,24 +299,24 @@ function groupItems(items, limit) {
   }));
 }
 
-function search(q, limit = 60) {
-  const tokens = normalize(q).split(" ").filter(Boolean);
-  if (!tokens.length) return [];
-  const hits = index.filter((it) => tokens.every((t) => it.key.includes(t)));
-  hits.sort((a, b) => {
-    const qa = a.gkey.startsWith(tokens[0]) ? 0 : 1;
-    const qb = b.gkey.startsWith(tokens[0]) ? 0 : 1;
-    if (qa !== qb) return qa - qb;
-    return String(b.uploadDate || "").localeCompare(String(a.uploadDate || ""));
+/** Jogos das fontes com os filtros do catálogo, em páginas. */
+function catalog(params) {
+  const num = (k, fallback) => (params.get(k) ? Number(params.get(k)) || 0 : fallback);
+  const tokens = normalize(params.get("q")).split(" ").filter(Boolean);
+  const items = filterItems(index, {
+    tokens, source: params.get("source") || "", min: num("min", 0), max: num("max", Infinity),
   });
-  return groupItems(hits, limit);
-}
-
-function recent(limit = 30) {
-  const sorted = [...index].sort((a, b) =>
-    String(b.uploadDate || "").localeCompare(String(a.uploadDate || ""))
-  );
-  return groupItems(sorted, limit);
+  const genre = num("genre", 0);
+  let games = groupItems(items).map((g) => {
+    const s = steamTop.byKey.get(g.key) || steamTop.byAppid.get(meta[g.key]?.appid);
+    return { ...g, appid: s?.appid ?? null, rank: s?.rank ?? null, tags: s?.tags };
+  });
+  if (genre) games = games.filter((g) => g.tags?.includes(genre));
+  if (params.get("ranked")) games = games.filter((g) => g.rank !== null);
+  sortGames(games, params.get("sort"), tokens[0]);
+  const offset = Math.max(0, num("offset", 0));
+  const limit = Math.min(Math.max(1, num("limit", 60)), 120);
+  return { total: games.length, items: games.slice(offset, offset + limit).map(({ tags: _t, ...g }) => g) };
 }
 
 function gameOptions(key) {
@@ -321,7 +330,7 @@ function gameOptions(key) {
 
 const STEAM_CDN = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
 const META_FILE = path.join(DATA_DIR, "meta.json");
-const COVERS_DIR = path.join(DATA_DIR, "covers");
+const COVERS_DIR = path.join(DATA_DIR, "covers-v2"); // v1 guardava o banner no lugar de capas novas da Steam
 const DETAILS_DIR = path.join(DATA_DIR, "details");
 const DAY = 86_400_000;
 
@@ -333,13 +342,17 @@ setInterval(() => {
 }, 5000).unref();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let steamChain = Promise.resolve();
-/** fila única para não estourar o limite da Steam */
-function steamQueue(fn) {
-  const p = steamChain.then(fn, fn);
-  steamChain = p.catch(() => {}).then(() => sleep(400));
-  return p;
+/** Fila que espera um pouco entre os pedidos, para não estourar o limite do site. */
+function requestQueue(pause) {
+  let chain = Promise.resolve();
+  return (fn) => {
+    const p = chain.then(fn, fn);
+    chain = p.catch(() => {}).then(() => sleep(pause));
+    return p;
+  };
 }
+const steamQueue = requestQueue(400);
+const wikiQueue = requestQueue(2000);
 
 async function steamJson(url) {
   for (let tentativa = 0; ; tentativa++) {
@@ -351,6 +364,57 @@ async function steamJson(url) {
     if (res.status === 429 && tentativa < 2) { await sleep(5000 * (tentativa + 1)); continue; }
     if (!res.ok) throw new Error(`Steam HTTP ${res.status}`);
     return res.json();
+  }
+}
+
+// ---------------------------------------------------------------- populares (Steam)
+// Lista de mais vendidos da Steam: a ordem dá os populares e as tags dão os gêneros.
+
+const STEAM_TOP_FILE = path.join(DATA_DIR, "steam-top.json");
+let steamTop = { at: 0, count: 0, byKey: new Map(), byAppid: new Map() };
+
+function setSteamTop({ at, games }) {
+  const byKey = new Map(), byAppid = new Map();
+  games.forEach((g, rank) => {
+    const entry = { appid: g.appid, tags: g.tags, rank };
+    const key = gameKey(g.name);
+    if (key && !byKey.has(key)) byKey.set(key, entry); // o mais vendido fica com o nome
+    if (!byAppid.has(g.appid)) byAppid.set(g.appid, entry);
+  });
+  steamTop = { at, count: games.length, byKey, byAppid };
+}
+
+let updatingTop = false;
+let topPages = []; // coleta em andamento: se a Steam limitar, continua daqui na próxima hora
+async function updateSteamTop() {
+  if (updatingTop || Date.now() - steamTop.at < DAY) return;
+  updatingTop = true;
+  try {
+    for (let total = Infinity; topPages.length < Math.min(total, 10_000) / 100;) {
+      const start = topPages.length * 100;
+      // pela fila da Steam, página a página: as capas pedidas pela tela passam no meio
+      const data = await steamQueue(() => steamJson(
+        `https://store.steampowered.com/search/results/?query&start=${start}&count=100&filter=topsellers&category1=998&infinite=1&l=brazilian&cc=US`
+      ));
+      const rows = parseSteamRows(data.results_html);
+      if (!rows.length) break;
+      topPages.push(rows);
+      total = Number(data.total_count) || 0;
+      // primeira vez: já mostra os populares enquanto o resto carrega
+      if (!steamTop.at) setSteamTop({ at: 0, games: topPages.flat() });
+      await sleep(4000); // mais rápido que isso a Steam responde 429 e as capas param junto
+    }
+    const games = topPages.flat();
+    topPages = [];
+    if (games.length < steamTop.count / 2) throw new Error(`lista incompleta (${games.length})`);
+    const data = { at: Date.now(), games };
+    setSteamTop(data);
+    await writeJson(STEAM_TOP_FILE, data);
+    log(`populares: ${games.length} jogos da Steam`);
+  } catch (e) {
+    log("populares:", e.message); // fica com o que já tem e continua em 1 h
+  } finally {
+    updatingTop = false;
   }
 }
 
@@ -373,15 +437,89 @@ function similarity(a, b) {
 // itens da loja que não são o jogo em si (DLC, trilha sonora...)
 const EXTRA_RE = /\b(soundtrack|ost|artbook|art book|dlc|season pass|unlock|demo|playtest|pack|upgrade|costume|expansion|dedicated server|sdk|editor|wallpapers?|bonus content)\b/i;
 
-/** Semelhança entre o título da fonte e um item da Steam (os dois limpos do mesmo jeito). */
+const ROMAN = { ii: 2, iii: 3, iv: 4, vi: 6, vii: 7, viii: 8, ix: 9 };
+const arabic = (s) => normalize(cleanTitle(s)).split(" ").map((w) => ROMAN[w] ?? w).join(" ");
+const numbers = (s) => (s.match(/\b\d+\b/g) || []).join();
+
+/** Semelhança entre o título da fonte e o de uma loja (os dois limpos do mesmo jeito). */
 function matchScore(term, steamName) {
-  let sc = similarity(cleanTitle(term), cleanTitle(steamName));
+  const a = arabic(term), b = arabic(steamName);
+  let sc = similarity(a, b);
+  if (numbers(a) !== numbers(b)) sc *= 0.5; // "Jogo 2" não é "Jogo"
   if (EXTRA_RE.test(steamName) && !EXTRA_RE.test(term)) sc *= 0.5;
   return sc;
 }
 
-// v3: limpeza de nomes nova; refaz também os acertos antigos, que podiam ser DLC
-const META_V = 3;
+// ---------- capas de jogos que não estão na Steam (Epic, consoles...)
+// O Hydra usa o SteamGridDB por trás do servidor dele; aqui ele é opcional (chave grátis)
+// e a Wikipédia cobre quem não tem chave.
+
+async function steamGridDb(route, apiKey = settings.steamgriddbKey) {
+  const res = await fetch("https://www.steamgriddb.com/api/v2" + route, {
+    headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 401 || res.status === 403) throw new Error("O SteamGridDB recusou a chave de API");
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error(`SteamGridDB HTTP ${res.status}`);
+  return (await res.json()).data || [];
+}
+
+const bestMatch = (title, list, nameOf) => list
+  .map((it) => ({ it, sc: matchScore(title, nameOf(it)) }))
+  .filter((x) => x.sc >= 0.8)
+  .sort((a, b) => b.sc - a.sc)[0]?.it;
+
+const sgdbSearch = (title) => steamGridDb("/search/autocomplete/" + encodeURIComponent(title));
+async function artFromSteamGridDb(title) {
+  const game = bestMatch(title, await sgdbSearch(cleanTitle(title)), (g) => g.name);
+  if (!game) return null;
+  const [grids, heroes] = await Promise.all([
+    steamGridDb(`/grids/game/${game.id}?dimensions=600x900&types=static&nsfw=false&humor=false`),
+    steamGridDb(`/heroes/game/${game.id}?types=static&nsfw=false&humor=false`),
+  ]);
+  return grids[0] ? { name: game.name, cover: grids[0].url, hero: heroes[0]?.url } : null;
+}
+
+// a Wikipédia recusa programas que se passam por navegador
+const WIKI_HEADERS = { "user-agent": "GameCoverFetcher/1.0" };
+async function wiki(host, params) {
+  const res = await fetch(`https://${host}/w/api.php?` + new URLSearchParams({ format: "json", ...params }),
+    { headers: WIKI_HEADERS, signal: AbortSignal.timeout(15_000) });
+  if (res.status === 429) {
+    const wait = Math.min(Math.max(Number(res.headers.get("retry-after")) || 60, 30), 900);
+    throw Object.assign(new Error("a Wikipédia pediu uma pausa"), { wait });
+  }
+  if (!res.ok) throw new Error(`Wikipédia HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Páginas de jogos na Wikipédia (fora séries, estúdios e personagens). */
+async function wikiGames(title) {
+  const data = await wiki("en.wikipedia.org", {
+    action: "query", generator: "search", gsrsearch: title + " video game", gsrlimit: "6",
+    prop: "pageimages|description|pageprops", ppprop: "wikibase_item", piprop: "thumbnail", pithumbsize: "600", pilicense: "any",
+  });
+  return Object.values(data.query?.pages || {})
+    .filter((p) => /\bgame\b/i.test(p.description || "") && !/series|franchise|developer|publisher|character|company|music|soundtrack|album/i.test(p.description))
+    .sort((a, b) => a.index - b.index);
+}
+
+async function artFromWikipedia(title) {
+  const page = bestMatch(title, (await wikiGames(cleanTitle(title))).filter((p) => p.thumbnail), (p) => p.title);
+  return page ? { name: cleanTitle(page.title), cover: page.thumbnail.source } : null;
+}
+
+async function findArt(key, title) {
+  let art = null;
+  if (settings.steamgriddbKey) {
+    art = await steamQueue(() => artFromSteamGridDb(title)).catch((e) => { log("steamgriddb:", e.message); return null; });
+  }
+  art ??= await wikiQueue(() => artFromWikipedia(title));
+  return art && { ...art, id: "x" + crypto.createHash("sha1").update(key).digest("hex").slice(0, 12) };
+}
+
+// v4: capas de fora da Steam e números conferidos ("Jogo 2" não vira "Jogo")
+const META_V = 4;
 const inflight = new Map();
 async function resolveMeta(title) {
   const key = gameKey(title);
@@ -413,7 +551,7 @@ async function resolveMeta(title) {
           at: Date.now(),
           v: META_V,
         }
-      : { appid: null, at: Date.now(), v: META_V };
+      : { appid: null, art: await findArt(key, title), at: Date.now(), v: META_V };
     meta[key] = entry;
     metaDirty = true;
     return { key, ...entry };
@@ -426,6 +564,10 @@ async function resolveMeta(title) {
 }
 
 function publicMeta(m) {
+  if (!m?.appid && m?.art) {
+    const { id, name, hero } = m.art;
+    return { key: m.key, appid: null, name, cover: `/covers/${id}/cover`, hero: hero ? `/covers/${id}/hero` : null };
+  }
   if (!m?.appid) return { key: m?.key, appid: null, retry: !!m?.retry };
   return {
     key: m.key,
@@ -477,7 +619,20 @@ async function getDetails(appid) {
   }
 }
 
+/** Endereços atuais das artes: jogos novos têm um código no caminho, diferente para cada imagem. */
+async function steamAssets(appid, kind) {
+  const input = { ids: [{ appid }], context: { language: "brazilian", country_code: "US" }, data_request: { include_assets: true } };
+  const data = await steamQueue(() => steamJson(
+    "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + encodeURIComponent(JSON.stringify(input))
+  ));
+  const a = data.response?.store_items?.[0]?.assets;
+  if (!a?.asset_url_format) return [];
+  const files = { cover: [a.library_capsule_2x, a.library_capsule], hero: [a.library_hero], header: [a.header] }[kind];
+  return files.filter(Boolean).map((f) => STEAM_CDN.replace(/steam\/apps$/, "") + a.asset_url_format.replace("${FILENAME}", f));
+}
+
 const coverInflight = new Map();
+/** appid: número da Steam ou o id "x…" de uma arte de fora dela. */
 async function getCover(appid, kind) {
   const file = path.join(COVERS_DIR, `${appid}-${kind}.jpg`);
   if (fs.existsSync(file)) return file;
@@ -487,27 +642,32 @@ async function getCover(appid, kind) {
   const id = `${appid}-${kind}`;
   if (coverInflight.has(id)) return coverInflight.get(id);
   const p = (async () => {
+    const art = typeof appid === "string" ? Object.values(meta).find((m) => m.art?.id === appid)?.art : null;
+    if (typeof appid === "string" && !art?.[kind]) return null;
     const base = Object.values(meta).find((m) => m.appid === appid)?.assetBase;
     const candidates = (names) => [
       ...names.map((n) => `${STEAM_CDN}/${appid}/${n}`),
       ...(base && !base.endsWith(`/apps/${appid}/`) ? names.map((n) => base + n) : []),
     ];
-    let urls =
-      kind === "cover" ? candidates(["library_600x900_2x.jpg", "library_600x900.jpg"])
-      : kind === "hero" ? candidates(["library_hero.jpg"])
-      : candidates(["header.jpg"]);
     let fallbacks = null;
     let falhaRede = false;
+    const current = art ? [] : await steamAssets(appid, kind).catch((e) => { log("steam:", e.message); falhaRede = true; return []; });
+    let urls =
+      art ? [art[kind]]
+      : kind === "cover" ? candidates(["library_600x900_2x.jpg", "library_600x900.jpg"])
+      : kind === "hero" ? candidates(["library_hero.jpg"])
+      : candidates(["header.jpg"]);
+    urls = [...current, ...urls];
     for (let i = 0; ; i++) {
       if (i >= urls.length) {
-        if (fallbacks) break;
+        if (fallbacks || art) break;
         const d = await getDetails(appid);
         fallbacks = kind === "hero" ? [d?.background, d?.headerImage] : [d?.headerImage];
         urls = urls.concat(fallbacks.filter(Boolean));
         if (i >= urls.length) break;
       }
       try {
-        const res = await fetch(urls[i], { signal: AbortSignal.timeout(20_000) });
+        const res = await fetch(urls[i], { headers: art ? WIKI_HEADERS : {}, signal: AbortSignal.timeout(20_000) });
         const type = res.headers.get("content-type") || "";
         if (!res.ok || !type.startsWith("image/")) continue;
         const buf = Buffer.from(await res.arrayBuffer());
@@ -524,16 +684,199 @@ async function getCover(appid, kind) {
   return p;
 }
 
+// ---------------------------------------------------------------- jogos zerados
+// Registro à parte das fontes: vale para emulador, console ou qualquer loja.
+
+const PLAYED_FILE = path.join(DATA_DIR, "played.json");
+const PLAYED_DIR = path.join(DATA_DIR, "played"); // capas enviadas ou de fora da Steam
+/** goty: { 2026: id } */
+let played = { games: [], goty: {} };
+const savePlayed = () => writeJson(PLAYED_FILE, played);
+const playedCover = (id) => path.join(PLAYED_DIR, id + ".jpg");
+
+const publicPlayed = () => ({
+  ...played,
+  games: played.games.map((g) => ({
+    ...g,
+    cover: g.coverAt ? `/played/${g.id}.jpg?v=${g.coverAt}` : g.appid ? `/covers/${g.appid}/cover` : null,
+    hero: g.appid ? `/covers/${g.appid}/hero` : null,
+  })),
+});
+
+function findPlayed(id) {
+  const g = played.games.find((x) => x.id === id);
+  if (!g) throw new Error("Jogo não encontrado");
+  return g;
+}
+
+const newPlayed = (body) => ({ ...cleanPlayed(body), id: crypto.randomBytes(6).toString("hex"), addedAt: Date.now(), coverAt: null, enriched: false });
+
+async function addPlayed(body) {
+  const g = newPlayed(body);
+  played.games.push(g);
+  await savePlayed();
+  enrichPlayed();
+  return g;
+}
+
+async function updatePlayed(id, body) {
+  const g = findPlayed(id), next = cleanPlayed(body);
+  const samePick = next.appid === g.appid && next.qid === g.qid && next.image === g.image;
+  Object.assign(g, next);
+  if (!samePick) { // escolheu outro jogo: a capa antiga não vale mais
+    g.enriched = false;
+    if (!g.customCover) g.coverAt = null;
+  }
+  await savePlayed();
+  enrichPlayed();
+  return g;
+}
+
+async function removePlayed(id) {
+  findPlayed(id);
+  played.games = played.games.filter((g) => g.id !== id);
+  for (const [y, v] of Object.entries(played.goty)) if (v === id) delete played.goty[y];
+  await savePlayed();
+  await fsp.rm(playedCover(id), { force: true });
+}
+
+/** Lista exportada daqui ou escrita à mão: { games: [{ title, date, ... }] }. Repetidos são pulados. */
+async function importPlayed(body) {
+  if (!Array.isArray(body?.games)) throw new Error("O arquivo precisa ter uma lista \"games\"");
+  const key = (g) => normalize(g.title) + g.date;
+  const have = new Set(played.games.map(key));
+  const added = body.games.map((g, i) => {
+    try { return newPlayed(g); } catch (e) { throw new Error(`Item ${i + 1}: ${e.message}`); }
+  }).filter((g) => !have.has(key(g)) && have.add(key(g)));
+  played.games.push(...added);
+  await savePlayed();
+  enrichPlayed();
+  return { added: added.length, skipped: body.games.length - added.length };
+}
+
+async function setPlayedCover(id, buf) {
+  const g = findPlayed(id);
+  if (buf.readUInt16BE(0) !== 0xffd8) throw new Error("A capa precisa ser JPEG"); // a tela já converte
+  await fsp.writeFile(playedCover(id), buf);
+  g.coverAt = Date.now();
+  g.customCover = true;
+  await savePlayed();
+}
+
+/** Sugestões para o cadastro: Steam, SteamGridDB (com chave) e Wikipédia. */
+async function lookupGames(q, strict = false) {
+  const quiet = (p) => p.catch((e) => { log("sugestões:", e.message); return []; });
+  const [steam, sgdb, pages] = await Promise.all([
+    quiet(steamJson(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=brazilian&cc=US`).then((d) => d.items || [])),
+    settings.steamgriddbKey ? quiet(sgdbSearch(q).then((l) => Promise.all(l.slice(0, 4).map(async (g) => ({
+      ...g, grid: (await steamGridDb(`/grids/game/${g.id}?dimensions=600x900&types=static&nsfw=false&humor=false`))[0],
+    }))))) : [],
+    wikiGames(q).catch((e) => { if (strict) throw e; log("sugestões:", e.message); return []; }),
+  ]);
+  return [
+    ...steam.filter((i) => !i.type || i.type === "app").slice(0, 5).map((i) => ({ from: "Steam", title: i.name, appid: i.id, thumb: i.tiny_image })),
+    ...pages.map((p) => ({
+      from: "Wikipédia", title: p.title.replace(/ \([^)]*\)$/, ""), year: Number(p.description.match(/\b(19|20)\d\d\b/)?.[0]) || null,
+      qid: p.pageprops?.wikibase_item, image: p.thumbnail?.source, thumb: p.thumbnail?.source,
+    })),
+    ...sgdb.filter((g) => g.grid).map((g) => ({
+      from: "SteamGridDB", title: g.name, year: g.release_date ? new Date(g.release_date * 1000).getUTCFullYear() : null,
+      image: g.grid.url, thumb: g.grid.thumb,
+    })),
+  ];
+}
+
+let enriching = false;
+/** Completa capa, ano, gênero, estúdio e série em segundo plano, sem mexer no que a pessoa escreveu. */
+async function enrichPlayed() {
+  if (enriching) return;
+  enriching = true;
+  const tried = new Set();
+  try {
+    for (let g; (g = played.games.find((x) => !x.enriched && !tried.has(x.id)));) {
+      tried.add(g.id);
+      try { await enrichOne(g); } catch (e) {
+        log(`dados de ${g.title}: ${e.message}`); // tenta de novo em 1 h, ou logo depois da pausa pedida
+        if (e.wait) { setTimeout(enrichPlayed, e.wait * 1000).unref(); break; }
+      }
+      await savePlayed();
+    }
+  } finally {
+    enriching = false;
+  }
+}
+
+async function enrichOne(g) {
+  const pick = [g.appid, g.qid, g.image].join();
+  if (!g.appid && !g.qid && !g.image) { // só o nome: escolhe sozinho, e só se for bem parecido
+    const list = await wikiQueue(() => lookupGames(cleanTitle(g.title), true));
+    const from = (name) => bestMatch(g.title, list.filter((i) => i.from === name), (i) => i.title);
+    const pc = !g.platform || /^(pc|steam|windows|linux)/i.test(g.platform);
+    const hit = pc ? from("Steam") || from("Wikipédia") || from("SteamGridDB") : from("Wikipédia") || from("SteamGridDB") || from("Steam");
+    if (hit) Object.assign(g, { appid: hit.appid || null, qid: hit.qid || null, image: hit.image || null });
+  }
+  if (!g.coverAt && !g.appid && g.image) { // antes do Wikidata: se ele limitar, a capa já está aqui
+    const image = g.image;
+    const res = await fetch(image, { headers: WIKI_HEADERS, signal: AbortSignal.timeout(20_000), redirect: "error" });
+    if (!res.ok || !(res.headers.get("content-type") || "").startsWith("image/")) throw new Error(`capa HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (g.image === image && !g.coverAt && played.games.includes(g)) {
+      await fsp.writeFile(playedCover(g.id), buf);
+      g.coverAt = Date.now();
+    }
+  }
+  const details = g.appid ? await getDetails(g.appid) : null;
+  // tudo preenchido (lista importada): não precisa do Wikidata
+  const complete = g.year && g.series && g.studio && g.genre;
+  let qid = complete ? null : g.qid;
+  if (!complete && !qid && g.appid) {
+    const r = await wikiQueue(() => wiki("www.wikidata.org", { action: "query", list: "search", srsearch: "haswbstatement:P1733=" + g.appid, srlimit: "1" }));
+    qid = r.query?.search?.[0]?.title;
+  }
+  let data = { year: null, series: [], studios: [], genres: [] }, label = () => null;
+  if (qid) {
+    data = readClaims((await wikiQueue(() => wiki("www.wikidata.org", { action: "wbgetentities", ids: qid, props: "claims" }))).entities?.[qid]?.claims);
+    const ids = [...new Set([...data.series, ...data.studios, ...data.genres])].slice(0, 50);
+    if (ids.length) {
+      const { entities = {} } = await wikiQueue(() => wiki("www.wikidata.org", { action: "wbgetentities", ids: ids.join("|"), props: "labels", languages: "pt-br|pt|en|mul" }));
+      label = (id) => { const l = entities[id]?.labels || {}; return (l["pt-br"] || l.pt || l.en || l.mul)?.value; };
+    }
+  }
+  // mudou ou foi apagado enquanto buscava: descarta
+  if (!played.games.includes(g)) return;
+  if (pick !== ",," && pick !== [g.appid, g.qid, g.image].join()) return;
+  g.year ||= data.year || Number(details?.releaseDate?.match(/\d{4}/)?.[0]) || null;
+  g.series ||= label(data.series[0]) || "";
+  g.studio ||= label(data.studios[0]) || details?.developers?.[0] || "";
+  g.genre ||= mainGenre([...data.genres.map(label), ...(details?.genres || [])]);
+  g.critic = details?.metacritic ?? null;
+  g.enriched = true;
+}
+
 // ---------------------------------------------------------------- configurações
 
-/** { onefichierKey } — guardado no volume de dados */
+/** { onefichierKey, steamgriddbKey } — guardado no volume de dados */
 let settings = {};
 async function saveSettings(body) {
   if (typeof body.onefichierKey === "string") settings.onefichierKey = body.onefichierKey.trim() || undefined;
+  if (typeof body.steamgriddbKey === "string") {
+    const key = body.steamgriddbKey.trim();
+    if (key) await steamGridDb("/search/autocomplete/portal", key); // chave errada: avisa na hora
+    settings.steamgriddbKey = key || undefined;
+    // procura de novo as capas que não vieram da Steam
+    for (const [k, m] of Object.entries(meta)) {
+      if (m.appid) continue;
+      if (m.art) for (const kind of ["cover", "hero"]) for (const ext of ["", ".miss"]) {
+        await fsp.rm(path.join(COVERS_DIR, `${m.art.id}-${kind}.jpg${ext}`), { force: true });
+      }
+      delete meta[k];
+    }
+    metaDirty = true;
+  }
   await writeJson(SETTINGS_FILE, settings);
   return publicSettings();
 }
-const publicSettings = () => ({ onefichier: !!settings.onefichierKey });
+const publicSettings = () => ({ onefichier: !!settings.onefichierKey, steamgriddb: !!settings.steamgriddbKey });
 
 // ---------------------------------------------------------------- rastreadores (torrent)
 
@@ -1035,6 +1378,7 @@ function summarize(t) {
     error: t.errorMessage || null,
     isMetadata: !!t.infoHash && !btName && t.files?.[0]?.path?.startsWith("[METADATA]"),
     isTorrent: !!t.bittorrent,
+    extract: publicExtract(names[t.gid]),
   };
 }
 
@@ -1048,10 +1392,91 @@ async function listDownloads() {
   // magnet: a entrada de metadados é substituída pela do torrent real
   const hidden = new Set(all.filter((t) => t.followedBy?.length).map((t) => t.gid));
   const list = all.filter((t) => !hidden.has(t.gid)).map(summarize);
+  // o aria2 esquece os concluídos ao reiniciar; a extração pendente continua na lista
+  const known = new Set(all.map((t) => t.gid));
+  for (const [gid, n] of Object.entries(names)) {
+    if (known.has(gid) || !["queued", "running", "error"].includes(n.extract?.state)) continue;
+    list.push({ gid, title: n.title, appid: n.appid, status: "complete", total: 0, done: 0, progress: 1, extract: publicExtract(n) });
+  }
   return list.filter((d) => !(d.isMetadata && d.status === "complete"));
 }
 
+// ---------------------------------------------------------------- extração
+// names[gid].extract = { state: none|queued|running|done|error, files, progress, error }
+
+const publicExtract = (n) => {
+  if (!n?.extract || n.extract.state === "none") return null;
+  const { state, progress = 0, error = null } = n.extract;
+  return { state, progress, error };
+};
+
+const extractAbort = new AbortController();
+let extractChain = Promise.resolve(); // uma por vez, para não sobrecarregar o servidor
+
+function setExtract(gid, extract) {
+  if (!names[gid]) return; // saiu da lista
+  names[gid] = { ...names[gid], extract };
+  return writeJson(NAMES_FILE, names);
+}
+
+async function queueExtraction(gid, files) {
+  await setExtract(gid, { state: "queued", files });
+  extractChain = extractChain.then(() => runExtraction(gid, files)).catch((e) => log("extração:", e.message));
+}
+
+async function runExtraction(gid, files) {
+  if (!names[gid] || extractAbort.signal.aborted) return;
+  const title = names[gid].title;
+  await setExtract(gid, { state: "running", files, progress: 0 });
+  try {
+    let done = 0, extracted = 0;
+    for (const file of files) {
+      // já extraído junto com outra parte, ou apagado na Biblioteca
+      if (fs.existsSync(file)) {
+        const dest = await extractArchive(file, {
+          signal: extractAbort.signal,
+          onProgress: (p) => { if (names[gid]) names[gid].extract.progress = (done + p) / files.length; },
+        });
+        if (dest) { extracted++; log(`extraído: ${dest}`); }
+      }
+      done++;
+    }
+    await setExtract(gid, { state: extracted ? "done" : "none" });
+  } catch (e) {
+    if (extractAbort.signal.aborted) return; // desligando: continua "running" e recomeça no próximo início
+    log(`falha ao extrair ${title}: ${e.message}`);
+    await setExtract(gid, { state: "error", files, error: e.message });
+  } finally {
+    sizeCache.clear();
+  }
+}
+
+let checkingFinished = false;
+/** Procura downloads que acabaram de terminar e põe os compactados na fila. */
+async function checkFinished() {
+  if (checkingFinished) return;
+  checkingFinished = true;
+  try {
+    for (const t of await aria2("tellStopped", 0, 200, KEYS)) {
+      if (t.status !== "complete" || t.followedBy?.length) continue;
+      const known = names[t.gid] || names[t.following];
+      if (!known || known.extract) continue;
+      names[t.gid] = known;
+      const files = t.files.filter((f) => f.selected === "true" && f.path).map((f) => path.normalize(f.path));
+      const btName = t.bittorrent?.mode === "multi" && t.bittorrent.info?.name;
+      const archives = pickArchives(files, btName ? path.join(t.dir, btName) : t.dir);
+      if (archives.length) await queueExtraction(t.gid, archives);
+      else await setExtract(t.gid, { state: "none" });
+    }
+  } catch (e) {
+    log("extração:", e.message);
+  } finally {
+    checkingFinished = false;
+  }
+}
+
 async function removeDownload(gid) {
+  if (["queued", "running"].includes(names[gid]?.extract?.state)) throw new Error("Espere a extração terminar");
   // remove também os filhos (torrent real após magnet)
   const st = await aria2("tellStatus", gid, ["status", "followedBy"]).catch(() => null);
   const gids = [gid, ...(st?.followedBy || [])];
@@ -1144,8 +1569,8 @@ async function readRaw(req, limit) {
   return Buffer.concat(chunks);
 }
 
-async function readBody(req) {
-  const raw = (await readRaw(req, 1e6)).toString("utf8");
+async function readBody(req, limit = 1e6) {
+  const raw = (await readRaw(req, limit)).toString("utf8");
   return raw ? JSON.parse(raw) : {};
 }
 
@@ -1165,8 +1590,7 @@ const routes = [
   }],
   ["POST", /^\/api\/sources\/refresh$/, async () => { await refreshSources(); return sources; }],
   ["DELETE", /^\/api\/sources\/([a-f0-9]+)$/, async (_r, m) => { await removeSource(m[1]); return { ok: true }; }],
-  ["GET", /^\/api\/search$/, async (_r, _m, url) => search(url.searchParams.get("q") || "")],
-  ["GET", /^\/api\/recent$/, async () => recent()],
+  ["GET", /^\/api\/catalog$/, async (_r, _m, url) => catalog(url.searchParams)],
   ["GET", /^\/api\/meta$/, async (_r, _m, url) => publicMeta(await resolveMeta(url.searchParams.get("t") || ""))],
   ["GET", /^\/api\/game$/, async (_r, _m, url) => {
     const key = url.searchParams.get("key") || "";
@@ -1176,6 +1600,22 @@ const routes = [
     const details = m.appid ? await getDetails(m.appid) : null;
     return { key, title: details?.name || m.name || cleanTitle(title), meta: m, details, options };
   }],
+  ["GET", /^\/api\/played$/, async () => publicPlayed()],
+  ["POST", /^\/api\/played$/, async (req) => addPlayed(await readBody(req))],
+  ["POST", /^\/api\/played\/import$/, async (req) => importPlayed(await readBody(req, 10e6))],
+  ["GET", /^\/api\/played\/lookup$/, async (_r, _m, url) => {
+    const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
+    return q.length < 2 ? [] : lookupGames(q);
+  }],
+  ["POST", /^\/api\/played\/goty$/, async (req) => {
+    const { year, id } = await readBody(req);
+    if (!/^\d{4}$/.test(year)) throw new Error("Ano inválido");
+    if (id) played.goty[year] = findPlayed(id).id; else delete played.goty[year];
+    await savePlayed();
+  }],
+  ["PUT", /^\/api\/played\/([a-f0-9]{12})$/, async (req, m) => updatePlayed(m[1], await readBody(req))],
+  ["DELETE", /^\/api\/played\/([a-f0-9]{12})$/, async (_r, m) => { await removePlayed(m[1]); return { ok: true }; }],
+  ["PUT", /^\/api\/played\/([a-f0-9]{12})\/cover$/, async (req, m) => { await setPlayedCover(m[1], await readRaw(req, 5e6)); return { ok: true }; }],
   ["GET", /^\/api\/settings$/, async () => publicSettings()],
   ["POST", /^\/api\/settings$/, async (req) => saveSettings(await readBody(req))],
   ["GET", /^\/api\/downloads$/, async () => listDownloads()],
@@ -1190,6 +1630,11 @@ const routes = [
     if (!meta?.uri) throw new Error("Não sei o link original deste download");
     await removeDownload(m[1]);
     return { gid: await addDownload(meta.uri, meta.title, meta.appid) };
+  }],
+  ["POST", /^\/api\/downloads\/([a-f0-9]+)\/extract$/, async (_r, m) => {
+    const x = names[m[1]]?.extract;
+    if (x?.state !== "error") throw new Error("Nada para extrair neste download");
+    await queueExtraction(m[1], x.files);
   }],
   ["DELETE", /^\/api\/downloads\/([a-f0-9]+)$/, async (_r, m) => { await removeDownload(m[1]); return { ok: true }; }],
   ["GET", /^\/api\/library$/, async () => listLibrary()],
@@ -1211,12 +1656,19 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 404, { error: "Rota não encontrada" });
     }
-    const cm = url.pathname.match(/^\/covers\/(\d+)\/(cover|hero|header)$/);
+    const cm = url.pathname.match(/^\/covers\/(\d+|x[a-f0-9]{12})\/(cover|hero|header)$/);
     if (cm) {
-      const f = await getCover(Number(cm[1]), cm[2]);
+      const f = await getCover(cm[1].startsWith("x") ? cm[1] : Number(cm[1]), cm[2]);
       if (!f) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000" });
+      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" });
       return fs.createReadStream(f).pipe(res);
+    }
+    const pm = url.pathname.match(/^\/played\/([a-f0-9]{12})\.jpg$/);
+    if (pm) {
+      const data = await fsp.readFile(playedCover(pm[1])).catch(() => null);
+      if (!data) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000" });
+      return res.end(data);
     }
     const file = path.join(__dirname, "public", url.pathname === "/" ? "index.html" : url.pathname);
     if (!isInside(path.join(__dirname, "public"), file)) return send(res, 403, { error: "proibido" });
@@ -1235,6 +1687,7 @@ let shuttingDown = false;
 async function shutdown() {
   shuttingDown = true;
   log("encerrando…");
+  extractAbort.abort();
   try { await aria2("saveSession"); } catch {}
   aria2Proc?.kill("SIGTERM");
   server.close();
@@ -1246,16 +1699,30 @@ process.on("SIGINT", shutdown);
 await fsp.mkdir(SOURCES_DIR, { recursive: true });
 await fsp.mkdir(GAMES_DIR, { recursive: true });
 await fsp.mkdir(COVERS_DIR, { recursive: true });
+await fsp.rm(path.join(DATA_DIR, "covers"), { recursive: true, force: true }); // cache da versão anterior
 await fsp.mkdir(DETAILS_DIR, { recursive: true });
 meta = await readJson(META_FILE, {});
+await fsp.mkdir(PLAYED_DIR, { recursive: true });
+played = await readJson(PLAYED_FILE, played);
 names = await readJson(NAMES_FILE, {});
 library = await readJson(LIBRARY_FILE, {});
 settings = await readJson(SETTINGS_FILE, {});
+const savedTop = await readJson(STEAM_TOP_FILE, null);
+if (savedTop) setSteamTop(savedTop);
 await loadTrackers();
 await loadSources();
 startAria2();
 await waitForAria2();
 updateTrackers();
 setInterval(updateTrackers, DAY).unref();
+updateSteamTop();
+setInterval(updateSteamTop, 3600_000).unref();
+enrichPlayed();
+setInterval(enrichPlayed, 3600_000).unref();
+// extrações interrompidas por um reinício
+for (const [gid, n] of Object.entries(names)) {
+  if (["queued", "running"].includes(n.extract?.state)) await queueExtraction(gid, n.extract.files);
+}
+setInterval(checkFinished, 3000).unref();
 setInterval(refreshSources, REFRESH_HOURS * 3600_000).unref();
 server.listen(PORT, () => log(`Hangar em http://0.0.0.0:${PORT} — salvando em ${GAMES_DIR}`));

@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a0c18">
+<title>Retrospectiva · Hangar</title>
+<link rel="icon" href="icon.svg">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Unbounded:wght@600;800&family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@700&display=swap">
+<style>
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--rich); color: var(--text); font: 16px/1.55 var(--body); overflow-x: clip; }
+h1, h2, h3, .big { font-family: var(--display); font-weight: 800; line-height: 1.08; margin: 0; text-wrap: balance; overflow-wrap: break-word; }
+h2 { font-size: clamp(24px, 3.6vw, 40px); } p { margin: 0; }
+button, select { font: inherit; color: inherit; } button { cursor: pointer; border: 0; background: none; padding: 0; text-align: left; }
+.band { padding: clamp(40px, 6vw, 84px) max(16px, calc((100vw - 1240px) / 2), 4vw); }
+.dark { background: var(--deep); }
+.lead { color: var(--muted); max-width: 62ch; margin-top: 12px; }
+.btn { background: var(--hot); color: var(--hot-ink); font-weight: 800; border-radius: 99px; padding: 0 24px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.btn:hover { background: var(--hot-2); } 
+:focus-visible { outline: 3px solid var(--hot); outline-offset: 3px; }
+.art { position: relative; display: grid; place-items: center; overflow: hidden; background: linear-gradient(160deg, var(--edge), var(--mid)); border-radius: 8px; }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.art b { padding: 6px; font: 700 11px/1.2 var(--body); text-align: center; overflow-wrap: anywhere; }
+
+/* abertura: prateleira de caixas */
+#top { position: relative; isolation: isolate; background: radial-gradient(90% 70% at 50% 70%, var(--glow), var(--rich) 55%, var(--deep)); overflow: hidden; }
+#top header { display: flex; flex-wrap: wrap; gap: 18px 40px; align-items: end; justify-content: space-between; padding: clamp(20px, 3vw, 36px) max(16px, 4vw) 20px; }
+#top nav { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#top nav a { color: var(--muted); font-weight: 600; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+#top nav a:hover { color: var(--text); }
+select { min-height: 44px; border-radius: 99px; border: 0; background: rgb(var(--veil) / .12); padding: 0 16px; font-weight: 600; } select option { background: var(--rich); }
+h1 { font-size: clamp(32px, 5vw, 56px); max-width: 17ch; } #top header p { color: var(--muted); max-width: 48ch; margin-top: 14px; }
+.shelf { --h: clamp(230px, 46vh, 420px); --w: calc(var(--h) * .66); display: flex; justify-content: center; padding: 44px 16px 0; position: relative; }
+.shelf::after { content: ""; position: absolute; inset: auto 0 0; height: 20px; background: linear-gradient(var(--hot-2), color-mix(in srgb, var(--hot) 60%, #000) 14%, color-mix(in srgb, var(--hot) 22%, #000)); box-shadow: 0 14px 24px #0009; }
+.case { position: relative; flex: 0 1 62px; height: calc(var(--h) + 20px); padding-bottom: 20px; z-index: 1; perspective: 1500px; transition: z-index 0s .25s; background: linear-gradient(90deg, #120309, #250b15 50%, #120309) 0 0 / 100% var(--h) no-repeat; }
+.case.on { z-index: 9; transition: z-index 0s; } .case:focus-visible { outline-offset: -3px; }
+.box { display: block; position: relative; width: 100%; height: var(--h); transform-style: preserve-3d; pointer-events: none; transition: rotate .25s ease-out, translate .25s ease-in-out; }
+.on .box { translate: var(--dx, 0) -14px 120px; rotate: y -74deg; transition: translate .45s cubic-bezier(.2,.8,.3,1), rotate .5s .12s cubic-bezier(.3,.7,.2,1); }
+.spine { position: absolute; inset: 0 1px; border-radius: 3px; overflow: hidden; display: grid; place-items: center; background: #1a1114; backface-visibility: hidden; }
+.spine img { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(7px) saturate(1.3) brightness(.5); }
+.spine::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #000a, #fff5 9%, #fff0 16% 86%, #fff2 93%, #000a); }
+.spine em { position: absolute; z-index: 1; inset: 0 0 auto; height: 7%; background: var(--pc); }
+.spine b { color: #fff; position: relative; z-index: 1; writing-mode: vertical-rl; max-height: 84%; margin-top: 24%; overflow: hidden; font: 800 clamp(10px, 1.1vw, 15px)/1.15 var(--display); text-shadow: 0 1px 4px #000; text-align: center; }
+.front { position: absolute; top: 0; left: calc(100% - 1px); width: var(--w); height: 100%; transform-origin: 0 50%; transform: rotateY(90deg); backface-visibility: hidden; border-radius: 2px 8px 8px 2px; overflow: hidden; display: flex; flex-direction: column; background: #131013; box-shadow: inset 0 0 0 1px #fff3; }
+.front em { flex: 0 0 9%; display: flex; align-items: center; justify-content: space-between; padding: 0 5%; background: var(--pc); color: #fff; font: 600 clamp(9px, 1.5vh, 13px)/1 var(--display); white-space: nowrap; }
+.front .art { flex: 1; border-radius: 0; margin: 0 2% 2% 3%; }
+#now { min-height: 76px; padding: 20px 16px; text-align: center; color: var(--muted); } #now b { color: var(--text); }
+
+#nums { background: var(--hot); color: var(--hot-ink); display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 28px; padding-block: clamp(30px, 4vw, 52px); }
+#nums .big { font-size: clamp(38px, 5.6vw, 72px); } #nums p { font-weight: 600; max-width: 26ch; margin-top: 6px; }
+
+#year { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; align-items: end; margin-top: 34px; }
+#year > div, #days > div { display: flex; flex-direction: column; gap: 8px; }
+#year .art { width: 100%; aspect-ratio: 2 / 3; transition: transform .2s; } .art[data-o]:hover { transform: translateY(-4px); }
+#year i { display: grid; place-items: center; font-style: normal; aspect-ratio: 2 / 3; border: 2px dashed var(--edge); border-radius: 8px; color: var(--muted); font-size: 14px; }
+#year .m, #days .m { border-top: 3px solid var(--mid); padding-top: 8px; text-align: center; font-weight: 800; text-transform: capitalize; }
+
+.bars { display: grid; gap: 4px; margin-top: 26px; }
+.bars button { display: grid; grid-template-columns: 32px minmax(0, 260px) minmax(0, 1fr); gap: 14px; align-items: center; min-height: 54px; width: 100%; border-radius: 8px; }
+.bars button:hover { background: rgb(var(--veil) / .06); } .bars .art { width: 32px; aspect-ratio: 2 / 3; border-radius: 4px; } .bars .art b { display: none; }
+.bars .v { display: flex; align-items: center; gap: 10px; font-weight: 800; white-space: nowrap; } .bars i { height: 18px; background: var(--bar); border-radius: 0 6px 6px 0; flex: none; } .bars .hi i { background: var(--hot); }
+
+#mix { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: clamp(28px, 4vw, 56px); margin-top: 32px; } #mix h3 { font-size: 19px; margin-bottom: 14px; }
+#mix span { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; margin-top: 12px; } #mix i { display: block; height: 12px; border-radius: 0 6px 6px 0; background: var(--bar); margin-top: 4px; } #mix .hi { background: var(--hot); }
+
+#days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(6px, 1.4vw, 18px); align-items: end; margin-top: 32px; } #days > div { align-items: center; }
+#days .art { width: 100%; max-width: 92px; aspect-ratio: 4 / 3; } #days .m { width: 100%; }
+#wk { background: var(--mid); } #wk .m { border-color: var(--edge); } #wk .lead { color: var(--muted); }
+
+#tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; } #tabs button { min-height: 44px; padding: 0 18px; border-radius: 99px; background: var(--mid); font-weight: 600; } #tabs [aria-pressed=true] { background: var(--hot); color: var(--hot-ink); }
+
+#ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 30px 24px; margin-top: 32px; } #ach svg { width: 76px; height: 76px; display: block; margin-bottom: 12px; } #ach h3 { font-size: 17px; margin-bottom: 6px; } #ach p { color: var(--muted); }
+
+#goty { background: var(--hot); color: var(--hot-ink); display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: clamp(24px, 5vw, 72px); align-items: center; }
+#gpic { aspect-ratio: 2 / 3; border-radius: 18px; background: var(--hot-ink); color: var(--hot); } #gpic b { font: 800 clamp(20px, 3vw, 90px) var(--display); }
+#goty p { font-size: 18px; margin: 14px 0 22px; max-width: 46ch; } #goty select { background: var(--hot-ink); color: var(--hot); border-radius: 14px; width: 100%; max-width: 440px; display: block; margin-top: 6px; } #goty :focus-visible { outline-color: var(--hot-ink); } #goty option { background: var(--solid); color: var(--text); }
+#none { min-height: 60vh; display: grid; place-content: center; justify-items: center; text-align: center; gap: 18px; }
+
+dialog { border: 0; padding: 0; color: var(--text); background: var(--rich); } dialog::backdrop { background: rgb(var(--shade) / .88); }
+#det { width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border-radius: 22px; overflow: auto; }
+#det > div { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); } #dpic { aspect-ratio: 2 / 3; border-radius: 0; align-self: start; }
+#dbody { padding: 24px clamp(16px, 3vw, 32px) 28px; } #dbody h2 { font-size: clamp(20px, 3vw, 30px); margin: 14px 0 8px; } #dbody blockquote { margin: 16px 0 0; padding: 14px 18px; border-radius: 14px; background: var(--mid); white-space: pre-wrap; overflow-wrap: anywhere; }
+#dbody dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 18px 0 0; } #dbody dt { color: var(--muted); } #dbody dd { margin: 0; font-weight: 600; }
+.row { display: flex; justify-content: space-between; gap: 8px; align-items: center; } .row div { display: flex; gap: 6px; } .ic { width: 44px; height: 44px; border-radius: 50%; background: var(--mid); display: grid; place-items: center; font-size: 20px; } .stars { color: var(--hot); font-size: 22px; }
+
+#st { width: 100vw; height: 100dvh; max-width: none; max-height: none; background: var(--deep); overflow: hidden; }
+#sbox { position: relative; height: 100%; max-width: 520px; margin: auto; overflow: hidden; background: var(--rich); } #sbg { position: absolute; inset: 0; border-radius: 0; } #sbg b { display: none; } #sbg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#120a0fb0, #120a0f22 35%, #120a0ff5 76%); }
+#sbar { position: absolute; inset: 14px 14px auto; display: flex; gap: 5px; z-index: 3; } #sbar i { flex: 1; height: 4px; border-radius: 4px; background: #ffffff4d; overflow: hidden; } #sbar i::after { content: ""; display: block; height: 100%; background: #fff; width: 0; } #sbar .d::after { width: 100%; } #sbar .n::after { animation: fill 6s linear forwards; } .hold #sbar .n::after { animation-play-state: paused; }
+@keyframes fill { to { width: 100%; } } @keyframes up { from { transform: translateY(24px); opacity: 0; } }
+#stx { color: #fff; position: absolute; inset: auto 24px 72px; z-index: 1; } #stx > * { animation: up .5s backwards; } #stx p { font-size: 19px; margin-top: 14px; animation-delay: .12s; } #stx .big { font-size: clamp(28px, 8vw, 44px); }
+#sprev, #snext { position: absolute; inset: 80px auto 0 0; width: 35%; z-index: 2; } #snext { left: 35%; width: 65%; } #sprev:focus-visible, #snext:focus-visible { outline-offset: -6px; } #sclose { position: absolute; right: 14px; top: 30px; z-index: 4; }
+footer { padding: 28px 16px 44px; text-align: center; color: var(--muted); font-size: 14px; background: var(--deep); }
+
+@media (max-width: 760px) {
+  #year { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 26px; } #nums { grid-template-columns: 1fr 1fr; gap: 22px 16px; } #nums p { font-size: 15px; }
+  .bars button { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; font-size: 14px; } .bars .art { width: 28px; }
+  #goty, #det > div { grid-template-columns: minmax(0, 1fr); } #gpic { max-width: 220px; } #dpic { aspect-ratio: 1; } #dpic img { object-position: 50% 20%; } .shelf { --h: clamp(190px, 30vh, 260px); padding-top: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<section id="top"><header>
+  <nav><a href="./#played">‹ Zerados</a><select id="ysel" aria-label="Ano da retrospectiva"></select></nav>
+  <div><h1 id="title"></h1><p id="intro"></p></div><button class="btn" id="play" hidden>Ver em stories</button>
+</header><div id="shelf"></div><p id="now" aria-hidden="true" hidden></p></section>
+<section id="none" class="band" hidden><h2>Nenhum jogo registrado nesse ano</h2><p class="lead">Registre o que você zerou, até de emulador ou console, e volte aqui.</p><a class="btn" href="./#played">Registrar jogos</a></section>
+<div id="all" hidden>
+  <section class="band" id="nums"></section>
+  <section class="band"><h2 id="mh"></h2><p class="lead" id="ml"></p><div id="year"></div></section>
+  <section class="band dark" id="pace"><h2>Quantos dias até a próxima zerada</h2><p class="lead" id="pl"></p><div class="bars" id="gaps"></div></section>
+  <section class="band" id="mixs"><h2 id="xh"></h2><div id="mix"></div></section>
+  <section class="band" id="wk"><h2 id="wh"></h2><p class="lead" id="wl"></p><div id="days"></div></section>
+  <section class="band" id="rank"><h2>O ano em ranking</h2><div id="tabs"></div><p class="lead" id="rl"></p><div class="bars" id="rows"></div></section>
+  <section class="band dark" id="achs"><h2>Conquistas desbloqueadas</h2><div id="ach"></div></section>
+  <section class="band" id="goty"><div class="art" id="gpic"></div><div><h2 id="gt"></h2><p id="gd"></p><label for="gsel"><b>Meu jogo do ano</b></label><select id="gsel"></select></div></section>
+</div>
+<footer>Notas, horas e datas são as que você registrou no Hangar. Capas: Steam, SteamGridDB, Wikipédia ou enviadas por você. Ano, série, gênero e estúdio: Steam e Wikidata.</footer>
+
+<dialog id="det" aria-labelledby="dt"><div><div class="art" id="dpic"></div><div id="dbody"></div></div></dialog>
+<dialog id="st" aria-label="Retrospectiva em stories"><div id="sbox"><div class="art" id="sbg"></div><div id="sbar"></div><button class="ic" id="sclose" aria-label="Fechar">✕</button><div id="stx" aria-live="polite"></div><button id="sprev" aria-label="Anterior"></button><button id="snext" aria-label="Próximo"></button></div></dialog>
+
+<script type="module">
+import { yearStats, seasonYear, toDate, days, joinE, MONTHS, WEEKDAYS } from "./stats.js";
+const $ = (i) => document.getElementById(i);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const num = (n, d = 1) => n.toLocaleString("pt-BR", { maximumFractionDigits: d });
+const when = (g, o = { day: "numeric", month: "long" }) => toDate(g.date).toLocaleDateString("pt-BR", { ...o, timeZone: "UTC" });
+const games = (n) => `${n} ${n === 1 ? "jogo" : "jogos"}`;
+const art = (g) => `<b>${esc(g.title)}</b>${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : ""}`;
+// capa que não abriu: fica o nome do jogo
+document.addEventListener("error", (e) => { if (e.target.matches?.(".art img, .spine img")) e.target.remove(); }, true);
+
+const data = await fetch("/api/played").then((r) => r.json()).catch(() => ({ games: [], goty: {} }));
+const years = [...new Set(data.games.map((g) => Number(g.date.slice(0, 4))))].sort((a, b) => b - a);
+const Y = Number(new URLSearchParams(location.search).get("ano")) || seasonYear() || years[0] || new Date().getFullYear();
+if (!years.includes(Y)) years.unshift(Y);
+$("ysel").innerHTML = years.map((y) => `<option${y === Y ? " selected" : ""}>${y}</option>`).join("");
+$("ysel").onchange = (e) => { location.search = "?ano=" + e.target.value; };
+document.title = `Retrospectiva ${Y} · Hangar`;
+
+const S = yearStats(data.games, Y), G = S.games, N = G.length;
+const tile = (g) => `<button class="art" data-o="${G.indexOf(g)}" aria-label="${esc(g.title)}, ${when(g)}" title="${esc(g.title)}">${art(g)}</button>`;
+const winner = () => G.find((g) => g.id === data.goty[Y]);
+$("title").textContent = !N ? `Retrospectiva ${Y}` : N === 1 ? `Os créditos subiram uma vez em ${Y}` : `${N} vezes os créditos subiram em ${Y}`;
+$("none").hidden = N > 0;
+
+function start() {
+  for (const i of ["all", "play", "now"]) $(i).hidden = false;
+  const now = new Date(), open = now.getFullYear() === Y;
+  $("intro").textContent = (N > 1 ? `De ${when(G[0])} a ${when(G.at(-1))}${S.dlcs ? `: ${games(N - S.dlcs)} e ${S.dlcs} DLC${S.dlcs > 1 ? "s" : ""}` : ""}. Puxe uma caixa da prateleira para ver a capa.` : `${G[0].title}, em ${when(G[0])}.`) + (open ? " O ano ainda não acabou, então esta conta pode mudar." : "");
+  shelf(); addEventListener("resize", shelf);
+
+  // ---------- números
+  const nums = [];
+  if (S.hours) nums.push([num(S.hours, 0), `horas anotadas em ${S.withHours} de ${games(N)}`]);
+  if (S.platforms.length > 1) nums.push([S.platforms.length, `plataformas, com ${S.platforms[0][0]} na frente`]);
+  if (S.longest) nums.push([S.longest.days, `dias de seca, entre ${S.longest.prev.title} e ${S.longest.game.title}`]);
+  if (G.filter((g) => g.rating).length > 1) nums.push([num(S.rating), "de 5 foi a sua nota média"]);
+  if (S.previous) nums.push([(N >= S.previous ? "+" : "−") + Math.abs(N - S.previous), `em relação a ${Y - 1}, quando foram ${S.previous}`]);
+  if (S.studios.length > 1) nums.push([S.studios.length, "estúdios diferentes passaram pela sua tela"]);
+  if (S.oldest && S.oldest.year < Y) nums.push([Y - S.oldest.year, `anos tinha ${S.oldest.title}, o mais antigo da lista`]);
+  $("nums").innerHTML = nums.slice(0, 4).map(([n, t]) => `<div><div class="big">${esc(n)}</div><p>${esc(t)}</p></div>`).join("");
+  $("nums").hidden = !nums.length;
+
+  // ---------- meses e dias da semana
+  const best = S.topMonths.map((m) => MONTHS[m]), monthN = S.byMonth[S.topMonths[0]].length, last = open ? now.getMonth() : 11;
+  const blank = MONTHS.filter((_, m) => m <= last && !S.byMonth[m].length);
+  $("mh").textContent = best.length > 3 ? "O ano foi bem espalhado" : `${cap(joinE(best))} ${best.length > 1 ? "foram os meses mais fortes" : "foi o mês mais forte"}`;
+  $("ml").textContent = `${games(monthN)} ${best.length > 1 ? "em cada um" : "no mês"}. ${!blank.length ? "Nenhum mês passou em branco." : blank.length > 4 ? `${blank.length} meses passaram em branco.` : `${cap(joinE(blank))} ${blank.length > 1 ? "passaram" : "passou"} em branco.`}`;
+  $("year").innerHTML = S.byMonth.map((l, m) => `<div>${[...l].reverse().map(tile).join("") || `<i>${m > last ? "" : "nada"}</i>`}<span class="m">${MONTHS[m].slice(0, 3)}</span></div>`).join("");
+  const wk = S.topWeekdays, wn = S.byWeekday[wk[0]].length, never = WEEKDAYS.filter((_, d) => !S.byWeekday[d].length);
+  $("wk").hidden = N < 4 || wn < 2;
+  $("wh").textContent = wk.length > 2 ? "Qualquer dia é dia de créditos" : `${cap(joinE(wk.map((d) => WEEKDAYS[d])))} ${wk.length > 1 ? "foram os dias oficiais" : "foi o dia oficial"} dos créditos`;
+  $("wl").textContent = `${wn} zeradas ${wk.length > 1 ? "em cada" : "nesse dia"}. ${never.length ? `Nenhuma em ${joinE(never)}.` : "Teve jogo zerado em todos os dias da semana."}`;
+  $("days").innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<div>${S.byWeekday[d].map(tile).join("")}<span class="m">${WEEKDAYS[d].slice(0, 3)}</span></div>`).join("");
+
+  // ---------- ritmo
+  const row = (g, value, label, hi, max) => `<button data-o="${G.indexOf(g)}"${hi ? ' class="hi"' : ""}><span class="art">${art(g)}</span><span>${esc(g.title)}</span><span class="v"><i style="width:${Math.max(0.6, (value / (max || 1)) * 66)}%"></i>${label}</span></button>`;
+  $("pace").hidden = N < 3;
+  if (N > 2) {
+    $("pl").textContent = `Dias passados desde os créditos anteriores. A média foi de ${num(S.gaps.reduce((n, x) => n + x.days, 0) / S.gaps.length, 0)}.`;
+    $("gaps").innerHTML = S.gaps.map((x) => row(x.game, x.days, x.days, x.days === S.longest.days || x.days === S.shortest.days, S.longest.days)).join("");
+  }
+
+  // ---------- grupos
+  const groups = [["Por série", S.series.filter((x) => x[1] > 1)], ["Por plataforma", S.platforms], ["Por gênero", S.genres], ["Por estúdio", S.studios.filter((x) => x[1] > 1)], ["Por década", S.decades]].filter(([, l]) => l.length > 1 || l[0]?.[1] > 1);
+  const lead = [S.series, S.genres, S.platforms].map((l) => l[0]?.[1] > 1 && l[0][1] > (l[1]?.[1] || 0) && l[0]).find(Boolean);
+  $("xh").textContent = lead ? `${lead[0]} mandou no ano` : "Um ano de tudo um pouco";
+  $("mixs").hidden = !groups.length || N < 2;
+  $("mix").innerHTML = groups.map(([h, l]) => `<div><h3>${h}</h3>${l.slice(0, 6).map(([n, v]) => `<span>${esc(n)}<b>${v}</b></span><i${v === l[0][1] ? ' class="hi"' : ""} style="width:${(v / l[0][1]) * 100}%"></i>`).join("")}</div>`).join("");
+
+  // ---------- ranking
+  const R = [
+    ["Minha nota", (g) => g.rating, (v) => "★".repeat(v), "As estrelas que você deu.", 5],
+    ["Horas", (g) => g.hours, (v) => num(v) + " h", "O tempo que você anotou em cada jogo."],
+    ["Idade ao zerar", (g) => g.year && g.year <= Y && Y - g.year, (v) => (v ? v + (v > 1 ? " anos" : " ano") : "do ano"), "Quantos anos o jogo tinha quando você viu os créditos."],
+    ["Nota da crítica", (g) => g.critic, (v) => v, "Metacritic, para os jogos em que a Steam mostra a nota.", 100],
+  ].filter(([, of]) => G.filter((g) => typeof of(g) === "number").length > 1);
+  $("rank").hidden = !R.length;
+  const rank = (i) => {
+    const [, of, label, note, top] = R[i], l = G.filter((g) => typeof of(g) === "number").sort((a, b) => of(b) - of(a));
+    $("tabs").innerHTML = R.map((r, j) => `<button data-r="${j}" aria-pressed="${i === j}">${r[0]}</button>`).join("");
+    $("rl").textContent = note;
+    $("rows").innerHTML = l.map((g) => row(g, of(g), label(of(g)), of(g) === of(l[0]), top || of(l[0]))).join("");
+  };
+  if (R.length) rank(0);
+  $("tabs").onclick = (e) => { const r = e.target.dataset.r; if (r) { rank(Number(r)); $("tabs").children[r].focus({ preventScroll: true }); } };
+
+  // ---------- conquistas
+  const IC = {
+    fire: "M42 18q18 18 12 34q-4 10-14 10t-14-10q-4-12 8-20q2 6 6 6q4-8 2-20z", heart: "M40 60L21 40q-6-14 8-17q8 0 11 8q3-8 11-8q14 3 8 17z", bolt: "M44 18L24 44h13l-3 20l22-28H43z",
+    hourglass: "M24 20h32v6L44 40l12 14v6H24v-6l12-14L24 26z", gem: "M28 22h24l10 13L40 62L18 35z", star: "M40 18l7 15l16 2l-12 11l3 16l-14-8l-14 8l3-16l-12-11l16-2z",
+    pad: "M26 28h28q10 0 11 18q0 9-7 9q-4 0-9-8H31q-5 8-9 8q-7 0-7-9q1-18 11-18z", moon: "M46 18a22 22 0 1 0 14 34a18 18 0 0 1-14-34z", calendar: "M22 24h36v10H22zM22 38h36v20H22z",
+    trophy: "M28 20h24v14a12 12 0 0 1-24 0zM37 46h6v8h9v6H28v-6h9z", flag: "M24 18h5v44h-5zM31 20h27l-8 10l8 10H31z",
+  }, COL = ["#ffb03d", "#7fd6d0", "#ff6b3d", "#ff8fa8", "#ffe08a", "#a7e07a"];
+  $("achs").hidden = !S.achievements.length;
+  $("ach").innerHTML = S.achievements.map((a, i) => `<div><svg viewBox="0 0 80 80" aria-hidden="true" fill="${COL[i % 6]}"><path d="M40 2l33 19v38L40 78L7 59V21z"/><path d="M40 9l27 15.500v31L40 71L13 55.500v-31z" fill="#17121a"/><path d="${IC[a.icon]}"/></svg><h3>${esc(a.title)}</h3><p>${esc(a.text)}</p></div>`).join("");
+
+  // ---------- jogo do ano
+  $("gsel").innerHTML = `<option value="">Escolher…</option>` + G.map((g) => `<option value="${g.id}">${esc(g.title)}</option>`).join("");
+  const goty = () => {
+    const g = winner();
+    $("gsel").value = g?.id || ""; $("gpic").innerHTML = g ? art(g) : "<b>?</b>";
+    $("gt").textContent = g ? `E o jogo do ano é ${g.title}` : "Falta escolher o jogo do ano";
+    $("gd").textContent = g ? g.note || `Zerado em ${when(g)}.` : "Só um leva o troféu. Escolha aqui e ele ganha o pôster.";
+  };
+  goty();
+  $("gsel").onchange = async (e) => {
+    const old = data.goty[Y]; data.goty[Y] = e.target.value;
+    const ok = await fetch("/api/played/goty", { method: "POST", body: JSON.stringify({ year: String(Y), id: e.target.value }) }).then((r) => r.ok, () => false);
+    if (!ok) data.goty[Y] = old;
+    goty();
+    if (!ok) $("gd").textContent = "Não consegui salvar a escolha. Tente de novo.";
+  };
+}
+
+// ---------- prateleira: uma caixa por vez sai e vira a capa
+function platformColor(p) {
+  return /playstation|^ps|vita/i.test(p) ? "#2456c9" : /xbox/i.test(p) ? "#1c8a3c" : /nintendo|switch|wii|game ?boy|gamecube|^(snes|nes|gba|gbc|3?ds)$/i.test(p) ? "#d3222f" : /mega|master|saturn|dreamcast|sega/i.test(p) ? "#1687b8" : "var(--case)";
+}
+let perRow = 0, out = null;
+function shelf() {
+  const n = Math.max(4, Math.floor((innerWidth - 32) / (innerWidth < 760 ? 42 : 50)));
+  if (n === perRow) return;
+  perRow = n; out = null;
+  const rows = []; for (let i = 0; i < N; i += n) rows.push(G.slice(i, i + n));
+  $("shelf").innerHTML = rows.map((r) => `<div class="shelf">${r.map((g) => `<button class="case" data-i="${G.indexOf(g)}" style="--pc:${platformColor(g.platform)}" aria-label="${esc(g.title)}, zerado em ${when(g)}"><span class="box">
+    <span class="spine">${g.cover ? `<img src="${esc(g.cover)}" alt="">` : ""}<em></em><b>${esc(g.title)}</b></span>
+    <span class="front"><em>${esc(g.platform || "ZERADO")}<span>${Y}</span></em><span class="art">${art(g)}</span></span></span></button>`).join("")}</div>`).join("");
+  take(null);
+}
+function take(b) {
+  if (b && b === out) return;
+  out?.classList.remove("on"); out = b;
+  const g = b && G[b.dataset.i];
+  $("now").innerHTML = g ? `<b>${esc(g.title)}</b><br>Zerado em ${when(g)}` : N > 1 ? `${N} caixas, na ordem em que foram zeradas` : "";
+  if (!b) return;
+  // a capa aberta não pode passar da borda da tela
+  const w = b.offsetHeight * 0.68, x = b.getBoundingClientRect().left + b.offsetWidth / 2, W = document.documentElement.clientWidth;
+  b.style.setProperty("--dx", Math.max(w / 2 + 12, Math.min(W - w / 2 - 12, x)) - w / 2 - x + "px");
+  b.classList.add("on");
+}
+let wasOut = false;
+const sh = $("shelf"), caseOf = (e) => e.target.closest?.(".case");
+sh.addEventListener("pointerover", (e) => { if (e.pointerType === "mouse" && caseOf(e)) take(caseOf(e)); });
+sh.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") take(null); });
+sh.addEventListener("pointerdown", (e) => { wasOut = e.pointerType === "mouse" || caseOf(e) === out; });
+sh.addEventListener("focusin", (e) => { if (e.target.matches(":focus-visible")) take(e.target); });
+sh.addEventListener("click", (e) => { const b = caseOf(e); if (!b) return; wasOut || !e.detail ? detail(Number(b.dataset.i)) : take(b); });
+
+// ---------- detalhe
+let cur = 0;
+function detail(i) {
+  cur = (i + N) % N;
+  const g = G[cur];
+  $("dpic").innerHTML = art(g);
+  const facts = [["Zerado", when(g, { weekday: "long", day: "numeric", month: "long" })], ["Plataforma", g.platform], ["Horas", g.hours && num(g.hours)], ["Lançamento", g.year], ["Série", g.series], ["Gênero", g.genre], ["Estúdio", g.studio], ["Crítica", g.critic]].filter((x) => x[1]);
+  $("dbody").innerHTML = `<div class="row"><b>${cur + 1} de ${N}</b><div><button class="ic" data-d="-1" aria-label="Jogo anterior">‹</button><button class="ic" data-d="1" aria-label="Próximo jogo">›</button><button class="ic" data-d="0" aria-label="Fechar">✕</button></div></div>
+    <h2 id="dt">${esc(g.title)}</h2>${g.rating ? `<div class="stars" role="img" aria-label="Nota ${g.rating} de 5">${"★".repeat(g.rating)}</div>` : ""}<dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>${g.note ? `<blockquote>${esc(g.note)}</blockquote>` : ""}`;
+  if (!$("det").open) $("det").showModal();
+}
+$("det").addEventListener("click", (e) => {
+  const d = e.target.closest("[data-d]")?.dataset.d;
+  if (e.target === $("det") || d === "0") $("det").close(); else if (d) { detail(cur + Number(d)); document.querySelector(`[data-d="${d}"]`).focus(); }
+});
+$("det").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") detail(cur + 1); if (e.key === "ArrowLeft") detail(cur - 1); });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-o]"); if (b) detail(Number(b.dataset.o)); });
+
+// ---------- stories
+function slides() {
+  const l = [[G[0], `Tudo começou em ${when(G[0])}`, `${G[0].title} abriu o seu ${Y}.${N > 1 ? ` Depois dele, os créditos subiram mais ${N - 1} ${N === 2 ? "vez" : "vezes"}.` : ""}`]];
+  const of = (key, v) => G.filter((g) => g[key] === v).at(-1);
+  if (S.oldest && Y - S.oldest.year >= 5) l.push([S.oldest, `O mais velho da lista nasceu em ${S.oldest.year}`, `${S.oldest.title} tinha ${Y - S.oldest.year} anos quando você viu o final.`]);
+  if (S.series[0]?.[1] > 1) l.push([of("series", S.series[0][0]), `${S.series[0][0]} marcou o ano`, `${S.series[0][1]} zeradas da mesma série.`]);
+  if (S.genres[0]?.[1] > 1) l.push([of("genre", S.genres[0][0]), `O clima do ano: ${S.genres[0][0]}`, `${S.genres[0][1]} de ${games(N)} nesse gênero.`]);
+  if (S.platforms.length > 1) l.push([of("platform", S.platforms[0][0]), `${S.platforms.length} plataformas em um ano`, `${S.platforms[0][0]} liderou, com ${games(S.platforms[0][1])}.`]);
+  if (S.longest?.days >= 30) l.push([S.longest.game, "Aí veio o silêncio", `${S.longest.days} dias sem ver créditos, até ${S.longest.game.title}.`]);
+  const m = S.topMonths[0], mn = S.byMonth[m].length;
+  if (mn > 1 && S.topMonths.length === 1) l.push([S.byMonth[m].at(-1), `${cap(MONTHS[m])} foi o auge`, `${games(mn)}: ${joinE(S.byMonth[m].map((g) => g.title))}.`]);
+  if (S.hours) { const h = [...G].sort((a, b) => (b.hours || 0) - (a.hours || 0))[0]; l.push([h, `${num(S.hours, 0)} horas de jogo`, `${h.title} levou ${num(h.hours)} delas.`]); }
+  if (S.shortest && S.shortest.days <= 7 && N > 2) l.push([S.shortest.game, "A virada mais rápida", S.shortest.days ? `${S.shortest.game.title} só ${days(S.shortest.days)} depois de ${S.shortest.prev.title}.` : `${S.shortest.prev.title} e ${S.shortest.game.title} no mesmo dia.`]);
+  const w = winner();
+  l.push(w ? [w, `Seu jogo do ano: ${w.title}`, w.note || "O troféu já tem dono."] : [G.at(-1), N > 1 ? `${G.at(-1).title} fechou a conta` : "Agora falta o troféu", `${cap(games(N))} em ${Y}. Só falta eleger o jogo do ano.`]);
+  return l;
+}
+let sl = [], si = 0;
+function show(i) {
+  if (i >= sl.length) return $("st").close();
+  si = Math.max(0, i);
+  const [g, h, t] = sl[si];
+  $("sbg").innerHTML = art(g);
+  $("sbar").innerHTML = sl.map((_, j) => `<i class="${j < si ? "d" : j === si ? "n" : ""}"></i>`).join("");
+  $("stx").innerHTML = `<div class="big">${esc(h)}</div><p>${esc(t)}</p>`;
+}
+$("play").onclick = () => { sl = slides(); $("st").showModal(); show(0); $("snext").focus({ preventScroll: true }); };
+$("sbar").addEventListener("animationend", () => show(si + 1));
+$("snext").onclick = () => show(si + 1); $("sprev").onclick = () => show(si - 1); $("sclose").onclick = () => $("st").close();
+$("st").addEventListener("keydown", (e) => { if (e.key === "ArrowRight") show(si + 1); if (e.key === "ArrowLeft") show(si - 1); });
+for (const [ev, v] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) $("st").addEventListener(ev, () => $("st").classList.toggle("hold", v));
+if (N) start();
+</script>
+</body>
+</html>

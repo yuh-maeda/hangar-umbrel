@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="umbrelOS" src="https://img.shields.io/badge/umbrelOS-app-5351FB">
-  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.2.2-f0a93a">
+  <img alt="Versão" src="https://img.shields.io/badge/vers%C3%A3o-0.3.0-f0a93a">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-5cc28a">
 </p>
 
@@ -39,11 +39,26 @@ jogos até a hora de instalar.
 - **Fontes de download**: você adiciona listas em JSON com os jogos disponíveis.
   O formato é o mesmo das fontes do [Hydra Launcher](https://github.com/hydralauncher/hydra),
   então as listas que funcionam lá funcionam aqui.
-- **Busca**: procura o jogo pelo nome em todas as fontes de uma vez. Várias
-  versões do mesmo jogo aparecem juntas.
+- **Populares**: os mais vendidos da Steam que existem nas suas fontes.
+- **Catálogo**: todos os jogos das fontes, com busca pelo nome, ordem (populares,
+  recentes ou nome) e filtros de gênero, fonte e tamanho. Várias versões do
+  mesmo jogo aparecem juntas.
+- **Extração automática**: `.zip`, `.rar` e `.7z`, inclusive em partes, são
+  extraídos ao terminar e o compactado é apagado. Se a extração falhar, o
+  original fica. Downloads que trazem um `.exe` ao lado do compactado não são
+  mexidos, porque ali ele costuma ser parte do jogo.
 - **Capas e detalhes**: mostra a capa, a descrição, os gêneros, a nota do
   Metacritic, as capturas de tela e os requisitos mínimos, tudo puxado da Steam
-  e guardado no servidor.
+  e guardado no servidor. Jogos fora da Steam usam a capa do SteamGridDB (com uma
+  chave grátis, em Fontes → Contas) ou da Wikipédia.
+- **Zerados**: registre o que você terminou, de qualquer plataforma, inclusive
+  emuladores e consoles. Digite o nome e escolha na lista: capa, ano, série,
+  gênero e estúdio vêm sozinhos. Dá para enviar a sua própria capa.
+- **Retrospectiva**: os zerados de cada ano viram uma página com prateleira de
+  caixas, calendário, rankings, conquistas, jogo do ano e stories. Ela aparece no
+  Início em dezembro e janeiro, e fica sempre disponível em **Zerados**.
+- **Temas**: laranja, clássico (o visual antigo), azul, vermelho, branco e preto, preto e branco, e XMB, com
+  as ondas do PSP e uma cor para cada mês. A escolha vale por aparelho.
 - **Downloads no servidor**: baixa por torrent, magnet ou link direto (HTTP)
   com o [aria2](https://aria2.github.io). Dá para pausar, continuar e tentar de
   novo, e a fila continua depois de reiniciar o servidor.
@@ -55,7 +70,7 @@ jogos até a hora de instalar.
 ## O que ele não faz
 
 O Hangar **não é um launcher**. Ele não executa jogos, não instala nada no PC,
-não tem conta, conquistas ou recursos sociais. A ideia é ser leve o bastante
+não tem conta, conquistas de jogos ou recursos sociais. A ideia é ser leve o bastante
 para rodar num notebook antigo ao lado de outros apps do Umbrel: o app usa
 cerca de 30 MB de memória, mais o aria2 durante os downloads.
 
@@ -92,7 +107,7 @@ Este repositório é também uma **loja comunitária do Umbrel**.
 ## Primeiros passos
 
 1. Na aba **Fontes**, cole o link do JSON de uma fonte.
-2. Em **Início** aparecem os jogos mais recentes. Em **Buscar** você procura pelo nome.
+2. Em **Início** aparecem os jogos mais recentes. Em **Catálogo** você procura e filtra.
 3. Toque na capa, escolha uma opção de download e acompanhe em **Downloads**.
 4. Quando terminar, o jogo aparece na **Biblioteca** e na pasta da rede.
 
@@ -110,6 +125,16 @@ Este repositório é também uma **loja comunitária do Umbrel**.
     }
   ]
 }
+```
+
+### Lista de zerados
+
+Em **Zerados**, **Exportar** baixa a lista em JSON e **Importar lista** aceita o
+mesmo formato. Só `title` e `date` são obrigatórios; jogos repetidos são pulados.
+As capas enviadas por você não vão no arquivo.
+
+```json
+{ "games": [{ "title": "Chrono Trigger", "date": "2026-06-14", "platform": "Super Nintendo", "hours": 26, "rating": 5 }] }
 ```
 
 ## Configuração
@@ -136,15 +161,25 @@ yuri-hangar/
   docker-compose.yml           serviço, portas e pastas
 app/
   server.js                    API, fontes, capas e controle do aria2 (Node 22, sem dependências)
+  extract.js                   extração com o 7-Zip
+  catalog.js                   filtros do catálogo e lista da Steam
+  test/                        testes (npm test)
+  played.js                    registro dos jogos zerados
   public/index.html            interface web
+  public/style.css             visual
+  public/themes.css, theme.js  cores e troca de tema
+  public/zerados.js            tela de jogos zerados
+  public/retro.html            retrospectiva do ano
+  public/stats.js              contas da retrospectiva
   public/icon.svg              ícone
-  Dockerfile                   imagem com Node + aria2
+  Dockerfile                   imagem com Node + aria2 + 7-Zip
 .github/workflows/docker.yml   publica a imagem no GitHub (amd64 e arm64)
 ```
 
 ## Desenvolvimento
 
-Precisa de Node 20 ou mais novo e do aria2 instalado.
+Precisa de Node 20 ou mais novo, do aria2 e do [7-Zip](https://7-zip.org) (comando `7zz`,
+ou o caminho dele na variável `SEVENZIP`).
 
 ```bash
 sudo apt install aria2        # macOS: brew install aria2
@@ -161,10 +196,10 @@ Abra `http://localhost:3000`.
 2. Faça o commit **antes** de criar a tag (a imagem é gerada do commit da tag;
    o build falha se a tag não bater com a versão do `package.json`):
    ```bash
-   git commit -am "versão 0.2.2"    # primeiro o commit com o código novo
-   git push && git tag v0.2.2 && git push origin v0.2.2
+   git commit -am "versão 0.3.0"    # primeiro o commit com o código novo
+   git push && git tag v0.3.0 && git push origin v0.3.0
    ```
-3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.2.2`. Na primeira vez,
+3. O GitHub Actions publica `ghcr.io/yuh-maeda/hangar:0.3.0`. Na primeira vez,
    deixe o pacote como **Public** em *Packages → hangar → Package settings*,
    senão o Umbrel não consegue baixar a imagem.
 
@@ -172,7 +207,7 @@ Abra `http://localhost:3000`.
 
 - [ ] Suporte a hosts como Gofile, Mediafire e 1fichier
 - [ ] Integração com Real-Debrid e TorBox
-- [ ] Extrair arquivos compactados automaticamente ao terminar
+- [x] Extrair arquivos compactados automaticamente ao terminar
 - [ ] Avisar no celular quando um download terminar
 - [ ] Histórico dos downloads concluídos
 
